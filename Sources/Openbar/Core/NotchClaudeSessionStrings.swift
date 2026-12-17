@@ -367,10 +367,49 @@ struct NotchClaudeSessionStrings {
     var continueAfterLimitAlways = "Always"
     var continueAfterLimitText = "Reply"
     var continueAfterLimitTextCaption = "What Openbar types into the session."
+    // #512: start a session later, and queue a prompt for when a turn ends.
+    var laterStartNow = "Start now"
+    var laterStartAt = "Start at…"
+    var laterToday = "Today"
+    var laterTomorrow = "Tomorrow"
+    var laterLimitReset = "When my limit resets"
+    var laterHour = "Hour"
+    var laterMinute = "Minute"
+    var laterScheduleFormat = "Start at %@"
+    var laterCancel = "Cancel"
+    var laterPast = "That time has already passed."
+    var laterFull = "Openbar can’t hold more scheduled sessions."
+    var scheduledTitle = "Scheduled"
+    var scheduledInFormat = "in %@"
+    var scheduledAtResetFormat = "At the limit reset, %@"
+    var scheduledMissedFormat = "Missed at %@"
+    var scheduledMissedHelp = "Openbar was closed or the computer was asleep at that time."
+    var scheduledFailedFormat = "Didn’t start: %@"
+    var scheduledStarting = "Starting…"
+    var scheduledNoPrompt = "No first prompt"
+    var scheduledEdit = "Edit"
+    var scheduledSkip = "Skip"
+    var scheduledSave = "Save"
+    var scheduledCountFormat = "%@ scheduled"
+    var sendWhenDone = "Send when done"
+    var queuedTitle = "Goes in when it’s done"
+    var queuedSending = "Sending…"
+    var queuedRemove = "Remove"
+    var unsentTitle = "Unsent prompts"
+    var unsentEnded = "Its session ended before it went in."
+    var unsentFailed = "Openbar couldn’t send it."
+    var unsentCopy = "Copy"
+    var unsentCopied = "Copied"
     func continueAt(_ time: String) -> String { String(format: continueAtFormat, time) }
     func continueIn(_ left: String) -> String { String(format: continueInFormat, left) }
     func continued(_ time: String) -> String { String(format: continuedFormat, time) }
     func continuedLate(_ time: String) -> String { String(format: continuedLateFormat, time) }
+    func laterSchedule(_ time: String) -> String { String(format: laterScheduleFormat, time) }
+    func scheduledIn(_ left: String) -> String { String(format: scheduledInFormat, left) }
+    func scheduledAtReset(_ left: String) -> String { String(format: scheduledAtResetFormat, left) }
+    func scheduledMissed(_ time: String) -> String { String(format: scheduledMissedFormat, time) }
+    func scheduledFailed(_ why: String) -> String { String(format: scheduledFailedFormat, why) }
+    func scheduledCount(_ count: Int) -> String { String(format: scheduledCountFormat, "\(count)") }
     func continueAfterLimitMode(_ mode: SessionLimitResume.Mode) -> String {
         switch mode {
         case .off: continueAfterLimitOff

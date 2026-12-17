@@ -6,7 +6,8 @@
 // sessions are in each phase on the other. Clicking opens the Sessions page,
 // on the first waiting session when there is one.
 
-import { Circle } from "lucide-react";
+import { Circle, Clock } from "lucide-react";
+
 import { useLocale } from "../i18n";
 import type { CSSProperties } from "react";
 
@@ -17,7 +18,7 @@ import type { Size } from "../island/motion";
 import { useIsland } from "../island/store";
 import { useAgents } from "../agents/store";
 import { limitTint } from "../agents/format";
-import { FINISHED_TINT, LIMITED_TINT, providerTint, WAITING_TINT } from "./format";
+import { FINISHED_TINT, LIMITED_TINT, providerTint, SCHEDULED_TINT, WAITING_TINT } from "./format";
 import { S } from "./strings";
 import { useSessions } from "./store";
 import { presentedSnapshot } from "./presentation";
@@ -34,6 +35,19 @@ function OpenRing({ size }: { size: number }) {
   return <Circle size={size} strokeWidth={3.4} aria-hidden />;
 }
 
+/** The clock of starts scheduled for later (#512), drawn like the other marks. */
+export function ClockMark({
+  size,
+  style,
+}: {
+  size: number;
+  strokeWidth?: number;
+  style?: CSSProperties;
+  working?: boolean;
+}) {
+  return <Clock size={size} strokeWidth={2.6} style={style} aria-hidden />;
+}
+
 /** Waiting, then each agent at work, then the ones a plan limit stopped,
  * then finished. The mark of who works shows once, beside the camera; the
  * counts use the phase's sparkle in each agent's color, as the Mac's counts
@@ -46,6 +60,8 @@ export function countItems(counts: Counts) {
     { n: counts.finished, Icon: SparkleFill, tint: FINISHED_TINT },
     // What the finished turns left open (#404): a hollow ring in the color of waiting work.
     { n: counts.finished > 0 ? (counts.open ?? 0) : 0, Icon: OpenRing, tint: WAITING_TINT },
+    // Sessions to start later (#512): a small clock, last.
+    { n: counts.scheduled ?? 0, Icon: ClockMark, tint: SCHEDULED_TINT },
   ].filter((i) => i.n > 0);
 }
 
@@ -166,9 +182,28 @@ function SessionsLandscape({ geometry, size }: { geometry: Geometry; size: Size 
   const stacked = stacks(counts);
   // Nothing works and the plan stopped something: that comes before a result.
   const limited = !working && counts.waiting <= 0 && (counts.limited ?? 0) > 0;
+  // Nothing runs yet, only starts scheduled for later (#512).
+  const onlyLater = !working && counts.waiting <= 0 && !limited && counts.finished <= 0 && (counts.scheduled ?? 0) > 0;
   const Mark =
-    counts.waiting > 0 ? HandFill : limited ? GaugeFill : !working ? CheckCircleFill : markOf(agents[0] ?? "claude");
-  const markTint = counts.waiting > 0 ? WAITING_TINT : working ? undefined : limited ? LIMITED_TINT : FINISHED_TINT;
+    counts.waiting > 0
+      ? HandFill
+      : limited
+        ? GaugeFill
+        : onlyLater
+          ? ClockMark
+          : !working
+            ? CheckCircleFill
+            : markOf(agents[0] ?? "claude");
+  const markTint =
+    counts.waiting > 0
+      ? WAITING_TINT
+      : working
+        ? undefined
+        : limited
+          ? LIMITED_TINT
+          : onlyLater
+            ? SCHEDULED_TINT
+            : FINISHED_TINT;
   const markScale = counts.waiting > 0 || !working ? 1 : MARK_SCALE[agents[0] ?? "claude"];
 
   return (

@@ -25,6 +25,8 @@ struct NotchClaudeNewSessionView: View {
     @State private var chosen: ClaudeRecentFolder?
     @State private var prompt = ""
     @State private var starting = false
+    /// Start at…'s time picker, in place of the footer (#512).
+    @State private var later = false
     @State private var problem: String?
     @State private var claudeModels: [NewSessionModel] = []
     @State private var codexModels: [NewSessionModel] = []
@@ -239,6 +241,11 @@ struct NotchClaudeNewSessionView: View {
         }
         .onChange(of: configHome) { _, _ in loadModels() }
         .onExitCommand { if adding { cancelAdding() } }
+        // Escape closes Start at…'s picker before New session (#512).
+        .onChange(of: later) { _, open in
+            if open { service.closeLaterPicker = { later = false } } else { service.closeLaterPicker = nil }
+        }
+        .onDisappear { service.closeLaterPicker = nil }
     }
 
     @ViewBuilder
@@ -285,6 +292,7 @@ struct NotchClaudeNewSessionView: View {
     private func go(_ target: Step) {
         guard target != step else { return }
         if adding { cancelAdding() }
+        later = false
         forward = target > step
         // The page leaving takes the new direction before it goes.
         DispatchQueue.main.async {
@@ -1012,6 +1020,22 @@ struct NotchClaudeNewSessionView: View {
 
     private var footer: some View {
         HStack(spacing: 6) {
+            if later, step == .prompt {
+                NotchLaterPicker(agent: agent, accountPath: agent == .claude ? account?.path : nil, text: text,
+                                 confirm: { text.laterSchedule($0) }, busy: starting,
+                                 onPick: { at, limitReset in schedule(at: at, limitReset: limitReset) },
+                                 onCancel: { later = false })
+                    .transition(.opacity.combined(with: .offset(y: 4)))
+            } else {
+                steps
+            }
+        }
+        .animation(motion, value: step)
+        .animation(motion, value: later)
+    }
+
+    @ViewBuilder
+    private var steps: some View {
             if step != .project {
                 arrow("chevron.left", label: text.previousStep) { go(Step(rawValue: step.rawValue - 1) ?? .project) }
                     .transition(.opacity.combined(with: .scale(scale: 0.7)))
@@ -1031,9 +1055,33 @@ struct NotchClaudeNewSessionView: View {
                     .disabled(chosen == nil)
                     .transition(.opacity.combined(with: .scale(scale: 0.7)))
             }
+            if step == .prompt {
+                laterButton
+                    .transition(.opacity.combined(with: .scale(scale: 0.7)))
+            }
             startButton
+    }
+
+    /// Start at…: the same session, started later (#512).
+    private var laterButton: some View {
+        Button {
+            problem = nil
+            later = true
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: NotchSessionSchedule.symbol).font(.system(size: 10, weight: .bold))
+                Text(text.laterStartAt).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+            }
+            .foregroundStyle(.white.opacity(0.8))
+            .padding(.horizontal, 11)
+            .frame(height: 28)
+            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
-        .animation(motion, value: step)
+        .buttonStyle(NotchButtonStyle(cornerRadius: 8))
+        .disabled(!canStart)
+        .help(text.laterStartAt)
+        .accessibilityLabel(text.laterStartAt)
     }
 
     private func arrow(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
@@ -1057,7 +1105,7 @@ struct NotchClaudeNewSessionView: View {
                     Image(systemName: needsPrompt ? "text.bubble" : "play.fill")
                         .font(.system(size: 9.5, weight: .bold))
                         .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
-                    Text(text.startSession).font(.system(size: 12, weight: .semibold))
+                    Text(step == .prompt ? text.laterStartNow : text.startSession).font(.system(size: 12, weight: .semibold))
                 }
                 .opacity(starting ? 0 : 1)
                 if starting {
@@ -1103,6 +1151,49 @@ struct NotchClaudeNewSessionView: View {
         let pickedEffort = effort?.id
         let configHome = agent == .claude ? self.configHome : chosen.configHome
         let safe = safeList
+        let keep = choiceKeeper(for: chosen)
+        service.startSession(in: chosen.path, configHome: configHome, prompt: prompt, background: background,
+                             provider: agent, model: picked, effort: pickedEffort, worktree: usesWorktree,
+                             worktreeName: worktreeName, safeCommands: safe) { failure in
+            starting = false
+            problem = failure
+            guard failure == nil else { return }
+            keep()
+            service.composingSession = false
+        }
+    }
+
+    /// Start at…: the same choices Start would use, kept to start at `at` (#512).
+    private func schedule(at: Date, limitReset: Bool) {
+        guard let chosen, canStart else { return }
+        if needsPrompt {
+            later = false
+            problem = text.backgroundNeedsPrompt
+            return
+        }
+        starting = true
+        problem = nil
+        let request = SessionSchedule.StartRequest(
+            folder: chosen.path, configHome: agent == .claude ? configHome : chosen.configHome, prompt: prompt,
+            background: background, agent: agent.rawValue, model: model?.id, effort: effort?.id,
+            worktree: usesWorktree, worktreeName: worktreeName, safeCommands: safeList)
+        let keep = choiceKeeper(for: chosen)
+        service.scheduleStart(request, at: at, limitReset: limitReset) { id in
+            starting = false
+            guard id != nil else {
+                later = false
+                problem = at <= Date() ? text.laterPast : text.laterFull
+                return
+            }
+            keep()
+            later = false
+            service.composingSession = false
+        }
+    }
+
+    /// What a project keeps of New session once it starts or schedules one,
+    /// to run once that went through.
+    private func choiceKeeper(for chosen: ClaudeRecentFolder) -> () -> Void {
         let effortStoreKey = effortStoreKey
         let effortValue = effortKey.wrappedValue
         let keepsEffort = !efforts.isEmpty
@@ -1113,23 +1204,20 @@ struct NotchClaudeNewSessionView: View {
             worktree: wantsWorktree, background: inBackground, safe: safeOn,
             safeOff: safeOff.sorted(), safeCustom: safeCustom)
         let agent = agent
-        service.startSession(in: chosen.path, configHome: configHome, prompt: prompt, background: background,
-                             provider: agent, model: picked, effort: pickedEffort, worktree: usesWorktree,
-                             worktreeName: worktreeName, safeCommands: safe) { failure in
-            starting = false
-            problem = failure
-            guard failure == nil else { return }
+        let picksAccount = picksAccount
+        let accountPath = account?.path
+        let wantsWorktree = wantsWorktree
+        return {
             NewSessionChoiceStore.save(choices, for: chosen.path)
             // The last choices of all projects, for a project started for the first time.
             lastAgent = agent.rawValue
             if agent == .claude { lastClaudeModel = choices.models?[agent.rawValue] ?? lastClaudeModel }
             if agent == .codex { lastCodexModel = choices.models?[agent.rawValue] ?? lastCodexModel }
             if keepsEffort { NewSessionChoiceStore.rememberEffort(effortValue, for: effortStoreKey) }
-            if picksAccount, let path = account?.path { lastAccount = path }
+            if picksAccount, let path = accountPath { lastAccount = path }
             var off = Set(noWorktree.split(separator: ",").map(String.init))
             if wantsWorktree { off.remove(agent.rawValue) } else { off.insert(agent.rawValue) }
             noWorktree = off.sorted().joined(separator: ",")
-            service.composingSession = false
         }
     }
 }

@@ -105,6 +105,11 @@ struct NotchClaudeSessionStripMark: View {
                 Image(systemName: NotchClaudeSessionsSupport.symbol(.limited))
                     .font(.system(size: size, weight: .semibold))
                     .foregroundStyle(ClaudeSessionPhase.limited.tint)
+            } else if counts.finished == 0, counts.scheduled > 0 {
+                // Only something to start later: its clock (#512).
+                Image(systemName: NotchSessionSchedule.symbol)
+                    .font(.system(size: size, weight: .semibold))
+                    .foregroundStyle(NotchSessionSchedule.tint)
             } else {
                 Image(systemName: NotchClaudeSessionsSupport.symbol(.finished))
                     .font(.system(size: size, weight: .semibold))
@@ -165,7 +170,9 @@ struct NotchClaudeSessionStripCounts: View {
                           : NotchClaudeSessionsSupport.stripReading(counts)) { item in
                 HStack(spacing: 2) {
                     // A hollow ring: open items the finished turns left (#404).
-                    Image(systemName: item.open ? "circle" : item.phase == .finished ? "sparkle" : NotchClaudeSessionsSupport.symbol(item.phase))
+                    // A clock: sessions to start later (#512).
+                    Image(systemName: item.scheduled ? NotchSessionSchedule.symbol : item.open ? "circle"
+                          : item.phase == .finished ? "sparkle" : NotchClaudeSessionsSupport.symbol(item.phase))
                         .font(.system(size: size * (item.open ? 0.62 : 0.7), weight: .bold))
                     Text("\(item.count)")
                         .font(.system(size: size, weight: .semibold))

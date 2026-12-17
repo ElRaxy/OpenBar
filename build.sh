@@ -330,6 +330,7 @@ if (( TEST )); then
         Sources/Openbar/Services/ClaudeSessions/ClaudeSessionModels.swift
         Sources/Openbar/Services/ClaudeSessions/SessionRunning.swift
         Sources/Openbar/Services/ClaudeSessions/SessionLimitResume.swift
+        Sources/Openbar/Services/ClaudeSessions/SessionSchedule.swift
         Sources/Openbar/Services/PhoneApprovals/PhoneTransport.swift
         Sources/Openbar/Services/PhoneApprovals/PhoneChannel.swift
         Sources/Openbar/Services/PhoneApprovals/DiscordDialect.swift

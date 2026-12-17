@@ -9,6 +9,8 @@
 
 Start works from any step. A background session needs a first prompt, so Start goes to step 4 when the prompt is still empty.
 
+On step 4, Start reads **Start now**, and **Start at…** beside it starts the same session later: today or tomorrow at a time, or when the agent's limit resets. See [Start a session later](scheduled-sessions.md) (#512).
+
 ## What each project remembers
 
 Each project keeps what it last started with: agent, account, model per agent, effort per agent and model, worktree on or off, Background or Terminal, and its safe commands. A project started before shows a small arrow in the list, and picking it goes straight to the prompt. For a repeat session you pick the project, type the prompt and press Start.

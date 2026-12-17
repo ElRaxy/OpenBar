@@ -32,6 +32,8 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { PermissionCard } from "./PermissionCard";
 import { ContinueCard } from "./LimitResume";
+import { QueuedPrompts, SendWhenDoneButton } from "./Later";
+import { offersSendWhenDone } from "./schedule";
 import { AutoAllowButton } from "./AutoAllowButton";
 import { SessionAvatar, SubagentAvatar } from "./SessionAvatar";
 import { Wardrobe } from "./clawd/Wardrobe";
@@ -781,6 +783,13 @@ function ReplyField({ session, enlarged = false }: { session: Session; enlarged?
   const sendable = !reason && !sending && !pasting && !recording && (draft.trim().length > 0 || !!images?.length);
   // Stop stands where Send was while the session works and nothing is written (#309).
   const stopping = stopShows(session) && !sending && !pasting && !recording && !draft && !images?.length;
+  // Send when done waits for the turn to end (#512).
+  const queueable =
+    !reason &&
+    !sending &&
+    !pasting &&
+    !recording &&
+    offersSendWhenDone(session.phase, draft.trim().length > 0, !!images?.length);
   const [stopFailed, setStopFailed] = useState(false);
 
   const paste = async (files?: File[]) => {
@@ -834,6 +843,21 @@ function ReplyField({ session, enlarged = false }: { session: Session; enlarged?
     }
   };
 
+  const queue = async () => {
+    if (!queueable) return;
+    setSending(true);
+    try {
+      const id = await bridge.sessions.queuePrompt(session.id, draft);
+      if (id === null) setFailure("unreachable");
+      else {
+        setFailure(null);
+        useSessions.getState().setDraft(session.id, "");
+      }
+    } finally {
+      setSending(false);
+    }
+  };
+
   return (
     <div
       className="s-reply"
@@ -880,7 +904,9 @@ function ReplyField({ session, enlarged = false }: { session: Session; enlarged?
           ))}
         </div>
       ) : null}
-      <div className={`s-reply-row${mic ? " has-mic" : ""}${listening ? " is-listening" : ""}`}>
+      <div
+        className={`s-reply-row${mic ? " has-mic" : ""}${listening ? " is-listening" : ""}${queueable ? " has-later" : ""}`}
+      >
         {enlarged ? (
           <textarea
             className="s-reply-field s-composer"
@@ -895,7 +921,10 @@ function ReplyField({ session, enlarged = false }: { session: Session; enlarged?
               useSessions.getState().setDraft(session.id, e.target.value);
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
+              if (e.key === "Enter" && e.altKey && queueable && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void queue();
+              } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 void send();
               }
@@ -917,12 +946,16 @@ function ReplyField({ session, enlarged = false }: { session: Session; enlarged?
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                 e.preventDefault();
-                void send();
+                // Alt+Enter waits for the turn only where Send when done is offered; elsewhere it sends.
+                void (e.altKey && queueable ? queue() : send());
               }
             }}
           />
         )}
         {mic ? <VoiceButton session={session} disabled={!!reason || sending} large={enlarged} /> : null}
+        <AnimatePresence initial={false}>
+          {queueable ? <SendWhenDoneButton key="later" onQueue={() => void queue()} /> : null}
+        </AnimatePresence>
         {stopping ? (
           // While it works and nothing is written, Send makes way for Stop (#309).
           <StopButton session={session} large={enlarged} onFailed={setStopFailed} />
@@ -938,6 +971,7 @@ function ReplyField({ session, enlarged = false }: { session: Session; enlarged?
           </button>
         )}
       </div>
+      <QueuedPrompts sessionId={session.id} />
       {stopFailed && stopping ? (
         <div className="s-error" role="status">
           <TriangleAlert size={10} />

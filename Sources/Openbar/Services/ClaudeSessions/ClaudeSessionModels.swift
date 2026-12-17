@@ -964,8 +964,10 @@ struct ClaudeSessionCounts: Equatable {
     var finished = 0
     /// What the finished sessions' last turns left open, together (#404).
     var open = 0
+    /// Sessions to start later (#512): the closed island shows a clock.
+    var scheduled = 0
 
-    var isEmpty: Bool { working + waiting + limited + finished == 0 }
+    var isEmpty: Bool { working + waiting + limited + finished + scheduled == 0 }
 
     /// Of `working`, the Codex ones.
     var workingCodex: Int {
@@ -995,8 +997,9 @@ struct ClaudeSessionCounts: Equatable {
 
     /// `external`: questions from scripts waiting in the list, which wait as
     /// a session would (#410).
-    init(_ sessions: [ClaudeSession], external: Int = 0) {
+    init(_ sessions: [ClaudeSession], external: Int = 0, scheduled: Int = 0) {
         waiting = max(0, external)
+        self.scheduled = max(0, scheduled)
         // A hidden session is not listed, and a muted one never counts as waiting (#310).
         for session in sessions where !session.isHidden {
             if session.phase.isActive {

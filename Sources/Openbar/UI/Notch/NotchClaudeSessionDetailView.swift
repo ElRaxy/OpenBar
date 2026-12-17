@@ -1042,6 +1042,10 @@ struct NotchClaudeSessionReplyField: View {
                     // While it works and nothing is written, Send makes way for Stop (#309).
                     NotchSessionStopButton(session: session, side: 24, text: text) { stopFailed = $0 }
                 } else {
+                // Send when done, while it works (#512).
+                if queueable {
+                    NotchSendWhenDoneButton(session: session, draft: draft, text: text, side: 24)
+                }
                 Button(action: send) {
                     Group {
                         if sending {
@@ -1063,6 +1067,7 @@ struct NotchClaudeSessionReplyField: View {
                 }
             }
             .animation(.easeOut(duration: 0.15), value: stopping)
+            .animation(.easeOut(duration: 0.15), value: queueable)
             .padding(.leading, 10)
             .padding(.trailing, 4)
             .frame(height: 32)
@@ -1086,8 +1091,15 @@ struct NotchClaudeSessionReplyField: View {
             }
             NotchVoiceReplyProblemLabel(session: session, text: text, fontSize: 10)
             NotchJetBrainsBridgeLink(session: session, text: text, fontSize: 10)
+            NotchQueuedPrompts(session: session, text: text, size: 11)
         }
         .onChange(of: session.id) { _, _ in problem = nil; stopFailed = false }
+    }
+
+    /// Send when done is offered (#512).
+    private var queueable: Bool {
+        !sending && !recording
+            && NotchSendWhenDoneButton.shows(session, draft: draft.wrappedValue, images: service.attachments[session.id] != nil)
     }
 
     /// Stop stands where Send was while the session works and nothing is written.

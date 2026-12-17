@@ -57,7 +57,7 @@ struct NotchClaudeSessionsView: View {
                 NotchRecentPage(text: text)
                     .notchBand(leading: { bandLeading }, trailing: { NotchRecentClearButton(text: text) })
                     .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
-            } else if (service.sessions.isEmpty && (preview || notices.items.isEmpty))
+            } else if (service.sessions.isEmpty && (preview || notices.items.isEmpty) && (preview || !hasLater))
                         || (preview && service.listedSessions.isEmpty) {
                 NotchEmptyView(symbol: NotchModule.sessions.symbol, message: text.emptyTitle + "\n" + text.emptyDetail)
                     .notchBand(leading: { if !preview { NotchRecentToggle(text: text) } }, trailing: { newSessionButton })
@@ -82,7 +82,10 @@ struct NotchClaudeSessionsView: View {
                   initial: true) { _, _ in
             guard !preview else { return }
             if service.composingSession {
-                NotchSessionsHost.setPageLayer(inPanel: inPanel, close: { service.composingSession = false })
+                NotchSessionsHost.setPageLayer(inPanel: inPanel, close: {
+                    // Start at…'s picker closes first (#512).
+                    if let close = service.closeLaterPicker { close() } else { service.composingSession = false }
+                })
                 return
             }
             // Escape goes back from Recent to the running sessions.
@@ -134,6 +137,11 @@ struct NotchClaudeSessionsView: View {
         return IslandNoticeBoard.placement(notices.items, groups: groups)
     }
 
+    /// Something scheduled or kept unsent, which the list shows even with no session (#512).
+    private var hasLater: Bool {
+        !service.scheduled.isEmpty || !SessionSchedule.unsent(service.queuedPrompts).isEmpty
+    }
+
     /// Recent shows in place of the list: asked for, on, and nothing else in front.
     private var recentShown: Bool { recent.open && recentEnabled && !preview }
 
@@ -160,6 +168,11 @@ struct NotchClaudeSessionsView: View {
                     if queue.shows, !preview {
                         NotchPermissionQueueView(queue: queue, text: text)
                             .padding(.bottom, 4)
+                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+                    }
+                    // Sessions to start later, and prompts kept unsent (#512).
+                    if !preview, hasLater {
+                        NotchScheduledSection(now: context.date, text: text)
                             .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                     }
                     if grouping == .none {
@@ -591,6 +604,7 @@ extension NotchClaudeSessionsSupport.StripItem {
     /// An agent's count at work in its color; the rest in the phase's. A
     /// count joining several agents at work takes none of theirs.
     var tint: Color {
+        if scheduled { return NotchSessionSchedule.tint }
         if open { return ClaudeSessionPhase.waitingPermission.tint }
         if phase == .generating, provider == nil { return .white.opacity(0.9) }
         return phase.tint(for: provider ?? .claude)
@@ -623,6 +637,7 @@ enum NotchClaudeSessionFormat {
                        limit: (provider: AgentProvider, window: AgentLimitWindow, share: String)? = nil) -> String {
         let items = NotchClaudeSessionsSupport.stripReading(counts).map { item in
             if item.open { return text.handoffOpen(item.count) }
+            if item.scheduled { return text.scheduledCount(item.count) }
             let reading = "\(item.count) \(text.phase(item.phase))"
             return item.provider.map { "\(reading) (\(text.agent($0)))" } ?? reading
         }

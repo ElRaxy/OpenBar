@@ -4756,3 +4756,416 @@
     transition: none;
   }
 }
+
+/* Start a session later, and queue a prompt for when a turn ends (#512).
+ * Sizes and colours are the neighbours': the step footer's arrows and Start,
+ * the run modes' segments, the session rows, the reply box's round buttons. */
+
+.s-later-open {
+  display: inline-flex;
+  width: auto;
+  max-width: 45%;
+  gap: 5px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.s-later-open-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.s-later-footer {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.s-later-picker {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.s-later-problem {
+  flex-basis: 100%;
+}
+
+.s-later-days {
+  flex: none;
+  max-width: 100%;
+}
+
+.s-later-day {
+  display: inline-flex;
+  gap: 3px;
+  width: auto;
+  min-width: 34px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.s-later-day:focus-visible,
+.s-later-field:focus-visible,
+.s-later-icon:focus-visible,
+.s-later-pill:focus-visible,
+.s-later-open:focus-visible,
+.s-queued-button:focus-visible,
+.s-send-later:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.7);
+  outline-offset: 1px;
+}
+
+.s-later-clock {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+  height: 26px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.s-later-field {
+  box-sizing: border-box;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  outline: none;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  transition: background 150ms ease;
+}
+
+.s-later-field:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.s-later-field:focus {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.s-later-confirm {
+  max-width: 100%;
+}
+
+.s-later-confirm .s-new-start-text {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* The Scheduled list and the prompts left unsent, above the sessions. */
+.s-later-section {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.s-later-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 0;
+}
+
+.s-later-item {
+  overflow: hidden;
+}
+
+.s-later-card {
+  margin-top: 6px;
+  border-radius: 14px;
+  background: var(--n-card-fill);
+  transition:
+    background-color var(--n-card-hover-motion),
+    box-shadow 200ms ease;
+}
+
+.s-later-card:hover {
+  background: var(--n-card-hover);
+}
+
+.s-later-row,
+.s-later-row:hover {
+  background: transparent;
+}
+
+.s-later-face {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.s-later-badge {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #2c2c2e;
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.6);
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.s-row-name.is-empty {
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.s-later-when {
+  flex: none;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.s-later-note {
+  font-variant-numeric: tabular-nums;
+}
+
+.s-later-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.s-later-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+}
+
+.s-later-icon:disabled {
+  opacity: 0.35;
+}
+
+.s-later-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 12px;
+  font-size: 11px;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s,
+    transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+
+.s-later-pill:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.s-later-pill:not(.is-prominent):hover:not(:disabled) {
+  background: var(--n-wash);
+}
+
+.s-later-pill:active:not(:disabled) {
+  transform: scale(0.965);
+}
+
+.s-later-pill:disabled {
+  opacity: 0.5;
+}
+
+.s-later-error {
+  padding: 0 12px 8px;
+}
+
+.s-later-edit-wrap {
+  overflow: hidden;
+}
+
+.s-later-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 10px 10px;
+}
+
+.s-later-prompt {
+  min-height: 44px;
+  font-size: 12px;
+}
+
+.s-later-edit .s-later-picker {
+  --agent: 217, 120, 87;
+}
+
+.s-later-swap {
+  display: grid;
+  place-items: center;
+}
+
+/* Send when done, beside Send in the reply box, and what waits under it. */
+.s-reply-row.has-later .s-reply-field {
+  padding-right: 64px;
+}
+
+.s-reply-row.has-mic.has-later .s-reply-field {
+  padding-right: 92px;
+}
+
+.s-send-later {
+  right: 32px;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.85);
+  transition: background-color 0.15s ease-out;
+}
+
+.s-send-later:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.s-reply-row.has-mic .s-send-later {
+  right: 60px;
+}
+
+.s-detail-page.is-large .s-reply-row.has-later .s-composer {
+  padding-right: 80px;
+}
+
+.s-detail-page.is-large .s-reply-row.has-mic.has-later .s-composer {
+  padding-right: 114px;
+}
+
+.s-detail-page.is-large .s-send-later {
+  right: 42px;
+}
+
+.s-detail-page.is-large .s-reply-row.has-mic .s-send-later {
+  right: 76px;
+}
+
+.s-queued {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.s-queued-title {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.s-queued-item {
+  overflow: hidden;
+}
+
+.s-queued-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  margin-top: 4px;
+  padding: 0 3px 0 6px;
+  border-radius: 8px;
+  background: var(--n-card-fill);
+  font-size: 11.5px;
+  transition: opacity 200ms ease;
+}
+
+.s-queued-row.is-sending {
+  opacity: 0.6;
+}
+
+.s-queued-index {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 9px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.s-queued-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.s-queued-field {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  outline: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: inherit;
+}
+
+.s-queued-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  color: rgba(255, 255, 255, 0.55);
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+
+.s-queued-button:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.s-queued-button:active {
+  transform: scale(0.92);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .s-later-pill,
+  .s-queued-button,
+  .s-queued-row,
+  .s-later-card {
+    transition: none;
+  }
+  .s-later-pill:active:not(:disabled),
+  .s-queued-button:active {
+    transform: none;
+  }
+}

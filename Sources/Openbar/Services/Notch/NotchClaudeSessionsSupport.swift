@@ -263,8 +263,12 @@ enum NotchClaudeSessionsSupport {
         var provider: ClaudeSessionProvider? = nil
         /// The items the finished sessions left open, after their count (#404).
         var open = false
+        /// Sessions to start later, last, by a clock (#512).
+        var scheduled = false
 
-        var id: String { phase.rawValue + "." + (provider?.rawValue ?? "all") + (open ? ".open" : "") }
+        var id: String {
+            phase.rawValue + "." + (provider?.rawValue ?? "all") + (open ? ".open" : "") + (scheduled ? ".scheduled" : "")
+        }
     }
 
     /// The counts beside the camera, leaving out the empty ones: waiting,
@@ -275,7 +279,8 @@ enum NotchClaudeSessionsSupport {
         ([StripItem(phase: .waitingPermission, count: counts.waiting)]
             + ClaudeSessionProvider.allCases.map { StripItem(phase: .generating, count: counts.working($0), provider: $0) }
             + [StripItem(phase: .limited, count: counts.limited), StripItem(phase: .finished, count: counts.finished),
-               StripItem(phase: .finished, count: counts.finished > 0 ? counts.open : 0, open: true)])
+               StripItem(phase: .finished, count: counts.finished > 0 ? counts.open : 0, open: true),
+               StripItem(phase: .idle, count: counts.scheduled, scheduled: true)])
             .filter { $0.count > 0 }
     }
 

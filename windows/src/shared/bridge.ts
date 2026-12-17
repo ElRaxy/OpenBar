@@ -419,6 +419,19 @@ export const bridge = {
         worktreeName,
         safeCommands,
       }),
+    /** Start later (#512): the id, or null when the time passed or the list is full. `at` in seconds. */
+    schedule: (request: import("../sessions/types").StartRequest, at: number, limitReset: boolean) =>
+      call<string | null>("sessions_schedule_start", { request, at, limitReset }),
+    scheduleUpdate: (id: string, at: number, limitReset: boolean, prompt: string) =>
+      call<boolean>("sessions_schedule_update", { id, at, limitReset, prompt }),
+    /** Cancel, or Skip on a missed start. */
+    scheduleCancel: (id: string) => call<boolean>("sessions_schedule_cancel", { id }),
+    /** What went wrong, as `start` says, or null once started. */
+    scheduleStartNow: (id: string) => call<string | null>("sessions_schedule_start_now", { id }),
+    /** Send when done (#512): the id, or null when it couldn't be queued. */
+    queuePrompt: (sessionId: string, text: string) => call<string | null>("sessions_queue_prompt", { sessionId, text }),
+    queuedEdit: (id: string, text: string) => call<boolean>("sessions_queued_edit", { id, text }),
+    queuedRemove: (id: string) => call<boolean>("sessions_queued_remove", { id }),
     /** The safe commands a folder suggests for New session (#270). */
     safeCommands: (folder: string) =>
       call<import("../sessions/newSessionChoices").SafeEntry[]>("sessions_safe_commands", { folder }),
