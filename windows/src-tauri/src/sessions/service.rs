@@ -124,6 +124,12 @@ struct Published<'a> {
     /// The agent teams sessions lead, by session id (#311).
     #[serde(skip_serializing_if = "HashMap::is_empty")]
     teams: HashMap<String, super::teams::Team>,
+    /// Sessions to start later, in the order they were made (#512).
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    scheduled: &'a [super::scheduled::ScheduledStart],
+    /// Prompts queued for when a turn ends, and those left unsent (#512).
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    queued: &'a [super::scheduled::QueuedPrompt],
 }
 
 /// A hook session that is a teammate in a pane of its own (#311).
@@ -306,6 +312,8 @@ struct Inner {
     stopped: HashMap<String, Time>,
     /// Continue after the limit resets (#511).
     resumer: super::limit_resume::Resumer,
+    /// Sessions to start later and prompts queued for a turn's end (#512).
+    schedule: super::scheduled::Schedule,
     inspection: super::inspection::Gate,
     /// What each ask looks like it does, for the queue's Allow all (#269).
     risks: super::risk::Cache,
@@ -418,6 +426,14 @@ impl Service {
         if let Ok(dir) = app.path().app_config_dir() {
             super::batch_log::LOG.set_path(dir.join("sessions").join("batch-approvals.json"));
         }
+        // Starts and prompts waiting for later outlive a restart (#512).
+        let schedule = app
+            .path()
+            .app_config_dir()
+            .map(|dir| {
+                super::scheduled::Schedule::load(dir.join("sessions").join(super::scheduled::FILE))
+            })
+            .unwrap_or_default();
         let service = Arc::new(Service {
             app,
             inner: Mutex::new(Inner {
@@ -442,6 +458,7 @@ impl Service {
                 agent_pending: HashMap::new(),
                 stopped: HashMap::new(),
                 resumer: Default::default(),
+                schedule,
                 inspection: Default::default(),
                 risks: {
                     let home = hooks::installer::home_dir()
@@ -2180,6 +2197,7 @@ impl Service {
         // Muted and hidden by the person, one by one or by folder (#310).
         super::quiet::decorate(&mut sessions, &inner.quiet_marks, &super::quiet::rules());
         self.continue_after_limits(inner, &mut sessions, t);
+        self.run_schedule(inner, &sessions, t);
         self.update_keep_awake(&sessions, t);
         inner.risks.assess(&mut sessions, t);
         let live = sessions
@@ -2222,6 +2240,8 @@ impl Service {
             can_start_codex: inner.can_start_codex,
             startable_agents: inner.startable_agents.clone(),
             hooks_installed: inner.hooks_installed,
+            scheduled: inner.schedule.starts(),
+            queued: inner.schedule.prompts(),
         };
         let _ = self.app.emit("sessions://snapshot", &published);
         // Requests reach the phone while the person is away (#214). A
@@ -2292,6 +2312,51 @@ impl Service {
                 let mut inner = service.inner.lock().unwrap();
                 inner.resumer.finished(&due.session, refusal);
                 let t = now();
+                service.publish(&mut inner, t);
+            }
+        });
+    }
+
+    /// Starts the scheduled sessions whose time came and sends the prompts
+    /// whose turn ended (#512). Both go on their own thread: the start and
+    /// reply paths take the lock again.
+    fn run_schedule(&self, inner: &mut Inner, sessions: &[Session], t: Time) {
+        let due = inner.schedule.step(sessions, t);
+        if due.is_empty() {
+            return;
+        }
+        let Some(service) = self.app.try_state::<Shared>().map(|s| s.inner().clone()) else {
+            return;
+        };
+        let starts: Vec<(String, super::scheduled::StartRequest)> = due
+            .starts
+            .iter()
+            .filter_map(|id| Some((id.clone(), inner.schedule.start(id)?.request.clone())))
+            .collect();
+        thread::spawn(move || {
+            for (id, request) in starts {
+                let failure = start_session(&service, request);
+                crate::diagnostics::log::info(
+                    "sessions",
+                    &format!(
+                        "scheduled start: {}",
+                        failure.as_deref().unwrap_or("started")
+                    ),
+                );
+                let mut inner = service.inner.lock().unwrap();
+                inner.schedule.started(&id, failure);
+                let t = now();
+                service.publish(&mut inner, t);
+            }
+            for (id, session, text) in due.prompts {
+                let refusal = service.reply(&session, &text, &[]);
+                crate::diagnostics::log::info(
+                    "sessions",
+                    &format!("queued prompt: {}", refusal.unwrap_or("sent")),
+                );
+                let mut inner = service.inner.lock().unwrap();
+                let t = now();
+                inner.schedule.sent(&id, refusal, t);
                 service.publish(&mut inner, t);
             }
         });
@@ -7189,14 +7254,45 @@ pub async fn sessions_start(
     safe_commands: Option<Vec<String>>,
 ) -> Result<Option<String>, ()> {
     let service = service.inner().clone();
+    let request = super::scheduled::StartRequest {
+        folder,
+        config_home,
+        prompt,
+        background,
+        agent,
+        model,
+        effort,
+        worktree: worktree.unwrap_or(false),
+        worktree_name,
+        safe_commands: safe_commands.unwrap_or_default(),
+    };
+    tauri::async_runtime::spawn_blocking(move || start_session(&service, request))
+        .await
+        .map_err(|_| ())
+}
+
+/// Starts a session as New session asked, now or at its scheduled time
+/// (#512): None once started, else why not.
+fn start_session(service: &Shared, request: super::scheduled::StartRequest) -> Option<String> {
+    let super::scheduled::StartRequest {
+        folder,
+        config_home,
+        prompt,
+        background,
+        agent,
+        model,
+        effort,
+        worktree,
+        worktree_name,
+        safe_commands,
+    } = request;
     // Only agents with a session allow list take one (#270).
     let safe_commands: Vec<String> = safe_commands
-        .unwrap_or_default()
         .iter()
         .filter(|_| agent.as_deref().is_none_or(super::safe_commands::supports))
         .filter_map(|c| super::safe_commands::cleaned(c))
         .collect();
-    tauri::async_runtime::spawn_blocking(move || {
+    {
         let model = model.as_deref().filter(|m| !m.is_empty());
         let effort = effort.as_deref().filter(|e| self::background::is_effort(e));
         let hook_agent = agent
@@ -7211,7 +7307,6 @@ pub async fn sessions_start(
         let mut folder = folder;
         let mut claude_worktree = None;
         let root = worktree
-            .unwrap_or(false)
             .then(|| super::worktree::state(&folder).root().map(str::to_owned))
             .flatten();
         if let Some(root) = root {
@@ -7229,7 +7324,7 @@ pub async fn sessions_start(
         }
         if codex {
             return start_codex(
-                &service,
+                service,
                 &folder,
                 &prompt,
                 background,
@@ -7292,11 +7387,9 @@ pub async fn sessions_start(
         } else {
             Some("unavailable".to_owned())
         };
-        Service::list_background_jobs(&service, true);
+        Service::list_background_jobs(service, true);
         failure
-    })
-    .await
-    .map_err(|_| ())
+    }
 }
 
 /// The safe commands a folder suggests for New session (#270).
@@ -7746,6 +7839,128 @@ pub fn sessions_set_auto_continue(
         service.publish(&mut inner, now());
     }
     planned
+}
+
+// MARK: Later (#512)
+
+/// Schedules New session's start for `at`, in seconds. The id, or None when
+/// the time has passed or the list is full.
+#[tauri::command]
+pub fn sessions_schedule_start(
+    service: tauri::State<'_, Shared>,
+    request: super::scheduled::StartRequest,
+    at: f64,
+    limit_reset: bool,
+) -> Option<String> {
+    let t = now();
+    if !at.is_finite() || at <= t {
+        return None;
+    }
+    let mut inner = service.inner.lock().unwrap();
+    let id = inner.schedule.add(request, at, limit_reset, t)?;
+    service.publish(&mut inner, t);
+    Some(id)
+}
+
+/// Edit: a new time and first prompt for a scheduled start.
+#[tauri::command]
+pub fn sessions_schedule_update(
+    service: tauri::State<'_, Shared>,
+    id: String,
+    at: f64,
+    limit_reset: bool,
+    prompt: String,
+) -> bool {
+    let t = now();
+    if !at.is_finite() || at <= t {
+        return false;
+    }
+    let mut inner = service.inner.lock().unwrap();
+    let done = inner.schedule.update(&id, at, limit_reset, &prompt);
+    if done {
+        service.publish(&mut inner, t);
+    }
+    done
+}
+
+/// Cancel, or Skip on a missed start.
+#[tauri::command]
+pub fn sessions_schedule_cancel(service: tauri::State<'_, Shared>, id: String) -> bool {
+    let mut inner = service.inner.lock().unwrap();
+    let done = inner.schedule.cancel(&id);
+    if done {
+        service.publish(&mut inner, now());
+    }
+    done
+}
+
+/// Start now: what `sessions_start` answers, or "missing" for a start no longer listed.
+#[tauri::command]
+pub async fn sessions_schedule_start_now(
+    service: tauri::State<'_, Shared>,
+    id: String,
+) -> Result<Option<String>, ()> {
+    let service = service.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let request = {
+            let mut inner = service.inner.lock().unwrap();
+            let request = inner.schedule.take_now(&id);
+            service.publish(&mut inner, now());
+            request
+        };
+        let Some(request) = request else {
+            return Some("missing".to_owned());
+        };
+        let failure = start_session(&service, request);
+        let mut inner = service.inner.lock().unwrap();
+        inner.schedule.started(&id, failure.clone());
+        service.publish(&mut inner, now());
+        failure
+    })
+    .await
+    .map_err(|_| ())
+}
+
+/// Send when done: queues a prompt for the session's turn to end. The id,
+/// or None for an empty prompt, a full queue or a session no longer listed.
+#[tauri::command]
+pub fn sessions_queue_prompt(
+    service: tauri::State<'_, Shared>,
+    session_id: String,
+    text: String,
+) -> Option<String> {
+    let mut inner = service.inner.lock().unwrap();
+    let session = inner
+        .sessions
+        .iter()
+        .find(|s| s.id == session_id && s.ended.is_none())?
+        .clone();
+    let t = now();
+    let id = inner.schedule.queue(&session, &text, t)?;
+    service.publish(&mut inner, t);
+    Some(id)
+}
+
+/// Edits a queued prompt that hasn't gone yet.
+#[tauri::command]
+pub fn sessions_queued_edit(service: tauri::State<'_, Shared>, id: String, text: String) -> bool {
+    let mut inner = service.inner.lock().unwrap();
+    let done = inner.schedule.edit(&id, &text);
+    if done {
+        service.publish(&mut inner, now());
+    }
+    done
+}
+
+/// Removes a queued or unsent prompt.
+#[tauri::command]
+pub fn sessions_queued_remove(service: tauri::State<'_, Shared>, id: String) -> bool {
+    let mut inner = service.inner.lock().unwrap();
+    let done = inner.schedule.remove(&id);
+    if done {
+        service.publish(&mut inner, now());
+    }
+    done
 }
 
 /// Stops the session's turn (#309). None when sent, else why not.

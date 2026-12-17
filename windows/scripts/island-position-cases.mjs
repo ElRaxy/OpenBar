@@ -17,6 +17,17 @@ export async function checkIslandPosition({ send, evaluate, base }) {
     await new Promise((r) => setTimeout(r, 100));
   }
   assert(await evaluate(`!!document.querySelector('.st-island-drag')`), "Position preview did not render");
+  // A first visit shows the note and lights the edges; with motion reduced, as here, no hand moves.
+  const firstVisit = await evaluate(`({
+    coach: !!document.querySelector('.st-layout-coach'),
+    lit: !!document.querySelector('.st-island-monitor.is-tracks-lit'),
+    tracks: document.querySelectorAll('.st-island-tracks rect').length,
+    hand: !!document.querySelector('.st-layout-hand'),
+  })`);
+  assert(
+    firstVisit.coach && firstVisit.lit && firstVisit.tracks === 4 && !firstVisit.hand,
+    `First visit did not show the guide: ${JSON.stringify(firstVisit)}`,
+  );
   const bounds = await evaluate(
     `(() => { const r = document.querySelector('.st-island-drag').getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`,
   );
@@ -45,6 +56,12 @@ export async function checkIslandPosition({ send, evaluate, base }) {
     `(async () => { const {useSettings}=await import('/src/settings/state.ts'); return useSettings.getState().prefs.island.position; })()`,
   );
   assert(saved.x > 0.5 && saved.y > 0.1, `Drag did not save its position: ${JSON.stringify(saved)}`);
+  assert(
+    await evaluate(
+      `!document.querySelector('.st-layout-coach') && localStorage.getItem('openbar.layout.dragDemo.v1') === 'seen'`,
+    ),
+    "Dragging the island did not put the guide away for good",
+  );
   assert(
     saved.x === 0 || saved.x === 1 || saved.y === 0 || saved.y === 1,
     `Drag saved a point outside the screen edges: ${JSON.stringify(saved)}`,
@@ -100,6 +117,7 @@ export async function checkIslandPosition({ send, evaluate, base }) {
   await evaluate(
     `(async()=>{const {useSettings}=await import('/src/settings/state.ts');useSettings.getState().island('capsuleFit',{width:0,height:0,drop:0})})()`,
   );
+  await checkLayoutGuide({ send, evaluate, base });
 
   await send("Page.navigate", { url: `${base}island.html` });
   for (let i = 0; i < 100; i++) {
@@ -1413,4 +1431,125 @@ export async function checkIslandPosition({ send, evaluate, base }) {
   console.log(
     `${cases.length} position cases, 10 upright activities and picker, 17 side pages, landscape previews, open/close travel and settings drag passed.`,
   );
+}
+
+const savedPosition = `(async () => { const {useSettings}=await import('/src/settings/state.ts'); return useSettings.getState().prefs.island.position; })()`;
+const islandBox = `(() => { const r = document.querySelector('.st-island-drag').getBoundingClientRect(), m = document.querySelector('.st-island-monitor').getBoundingClientRect(); return {x:r.x,y:r.y,top:r.y-m.y,left:r.x-m.x,width:r.width,height:r.height,edge:[...document.querySelector('.st-island-drag').classList].find(c=>/^is-(top|bottom|left|right)$/.test(c))}; })()`;
+
+/** The other ways to place the island, and the demo that shows them (Settings › Layout). */
+export async function checkLayoutGuide({ send, evaluate, base }) {
+  const click = async (x, y) => {
+    for (const type of ["mousePressed", "mouseReleased"])
+      await send("Input.dispatchMouseEvent", {
+        type,
+        x,
+        y,
+        button: "left",
+        buttons: type === "mousePressed" ? 1 : 0,
+        clickCount: 1,
+      });
+  };
+  await evaluate(`document.querySelector('.st-island-position').scrollIntoView({block:'start'})`);
+  // The edge buttons: Right stands the island upright on the right edge.
+  const right = await evaluate(
+    `(() => { const b = [...document.querySelectorAll('.st-island-position-footer [role=radio]')][3].getBoundingClientRect(); return {x:b.x+b.width/2,y:b.y+b.height/2}; })()`,
+  );
+  await click(right.x, right.y);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.deepEqual(await evaluate(savedPosition), { x: 1, y: 0.5 }, "The Right button did not move the island");
+  const upright = await evaluate(islandBox);
+  assert(
+    upright.edge === "is-right" && upright.height > upright.width,
+    `Island is not upright on the right: ${JSON.stringify(upright)}`,
+  );
+  // The arrow keys go around the screen: down the right edge.
+  await evaluate(`document.querySelector('.st-island-drag').focus()`);
+  await send("Input.dispatchKeyEvent", {
+    type: "keyDown",
+    key: "ArrowDown",
+    code: "ArrowDown",
+    windowsVirtualKeyCode: 40,
+  });
+  await send("Input.dispatchKeyEvent", {
+    type: "keyUp",
+    key: "ArrowDown",
+    code: "ArrowDown",
+    windowsVirtualKeyCode: 40,
+  });
+  await new Promise((r) => setTimeout(r, 100));
+  const down = await evaluate(savedPosition);
+  assert(
+    down.x === 1 && down.y > 0.55,
+    `ArrowDown did not move the island down the right edge: ${JSON.stringify(down)}`,
+  );
+  // A click near the left edge puts the island there, its middle under the pointer.
+  const monitor = await evaluate(
+    `(() => { const r = document.querySelector('.st-island-monitor').getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height}; })()`,
+  );
+  await click(monitor.x + 4, monitor.y + monitor.height * 0.4);
+  await new Promise((r) => setTimeout(r, 150));
+  const left = await evaluate(savedPosition);
+  assert(
+    left.x === 0 && left.y > 0.2 && left.y < 0.6,
+    `A click by the left edge did not put the island there: ${JSON.stringify(left)}`,
+  );
+  const placed = await evaluate(islandBox);
+  assert(
+    Math.abs(placed.y + placed.height / 2 - (monitor.y + monitor.height * 0.4)) < 4,
+    `The island's middle is not under the click: ${JSON.stringify({ placed, monitor })}`,
+  );
+
+  // With motion on, a first visit plays the demo: the hand takes the island round without saving anything.
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  await evaluate(`localStorage.removeItem('openbar.layout.dragDemo.v1')`);
+  await send("Page.navigate", { url: `${base}settings.html?demo#layout` });
+  for (let i = 0; i < 100; i++) {
+    if (await evaluate(`!!document.querySelector('.st-island-drag')`).catch(() => false)) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const home = await evaluate(islandBox);
+  const homePosition = await evaluate(savedPosition);
+  const edges = new Set();
+  let handSeen = false;
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 150));
+    const now = await evaluate(
+      `({box:${islandBox},hand:!!document.querySelector('.st-layout-hand'),lit:!!document.querySelector('.st-island-monitor.is-tracks-lit')})`,
+    );
+    edges.add(now.box.edge);
+    handSeen ||= now.hand && now.lit;
+  }
+  assert(handSeen, "The demo's hand did not appear");
+  assert(edges.size === 4, `The demo did not visit every edge: ${[...edges]}`);
+  assert.deepEqual(await evaluate(savedPosition), homePosition, "The demo saved a position");
+  // "Got it" stops it at once and puts the island back.
+  const done = await evaluate(
+    `(() => { const b = document.querySelector('.st-layout-coach-done').getBoundingClientRect(); return {x:b.x+b.width/2,y:b.y+b.height/2}; })()`,
+  );
+  await click(done.x, done.y);
+  await new Promise((r) => setTimeout(r, 500));
+  const after = await evaluate(
+    `({box:${islandBox},hand:!!document.querySelector('.st-layout-hand'),coach:!!document.querySelector('.st-layout-coach'),seen:localStorage.getItem('openbar.layout.dragDemo.v1')})`,
+  );
+  assert(
+    !after.hand && !after.coach && after.seen === "seen",
+    `"Got it" did not end the demo: ${JSON.stringify(after)}`,
+  );
+  assert(
+    Math.abs(after.box.top - home.top) < 1 && Math.abs(after.box.left - home.left) < 1 && after.box.edge === home.edge,
+    `The island did not go back after the demo: ${JSON.stringify({ home, after: after.box })}`,
+  );
+  // Seen once, it stays quiet on the next visit.
+  await send("Page.navigate", { url: `${base}settings.html?again#layout` });
+  for (let i = 0; i < 100; i++) {
+    if (await evaluate(`!!document.querySelector('.st-island-drag')`).catch(() => false)) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  await new Promise((r) => setTimeout(r, 1200));
+  assert(
+    await evaluate(`!document.querySelector('.st-layout-coach') && !document.querySelector('.st-layout-hand')`),
+    "The guide came back after it was seen",
+  );
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  console.log("Layout guide: edge buttons, arrow keys, click to place and the first-visit demo passed.");
 }

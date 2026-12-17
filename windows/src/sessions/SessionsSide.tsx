@@ -21,13 +21,13 @@ import { useAgents } from "../agents/store";
 import { Clawd } from "./clawd/Clawd";
 import { type Character, type ClawdCostume, characterOf, resolvedCostume } from "./clawd/costume";
 import { motionForPhase, spriteExtent } from "./clawd/sprite";
-import { FINISHED_TINT, LIMITED_TINT, openCount, providerTint, WAITING_TINT } from "./format";
+import { FINISHED_TINT, LIMITED_TINT, openCount, providerTint, SCHEDULED_TINT, WAITING_TINT } from "./format";
 import { GaugeFill, HandFill, MARK_SCALE, markOf } from "./glyphs";
 import { presentedSnapshot } from "./presentation";
 import { S } from "./strings";
 import { useSessions } from "./store";
 import { currentStripLimit } from "./stripLimit";
-import { LimitRing, limitRing, openSessions } from "./SessionsStrip";
+import { ClockMark, LimitRing, limitRing, openSessions } from "./SessionsStrip";
 import { limitTint } from "../agents/format";
 import { type Provider, type Session } from "./types";
 
@@ -116,8 +116,11 @@ export function sessionsSideSize(geometry: Geometry): Size {
     }
     if (list.length > SIDE_FIGURES_SHOWN) lengths.push(MORE);
   }
-  if (lengths.length === 0) lengths.push(mark);
+  // Starts scheduled for later (#512): the clock and its count, last.
+  const later = presentedSnapshot(state).counts.scheduled ?? 0;
+  if (lengths.length === 0 && later === 0) lengths.push(mark);
   if (currentStripLimit()) lengths.push(limitLength(frame));
+  if (later > 0) lengths.push(mark + 3 + countLength(frame));
   return sideStackSize(geometry, lengths);
 }
 
@@ -127,6 +130,7 @@ const limitLength = (frame: SideFrame) => limitRing(frame.text) + 2 + countLengt
 export function SessionsSide({ geometry, size }: { geometry: Geometry; size: Size }) {
   useLocale();
   const sessions = useSessions((s) => presentedSnapshot(s).sessions);
+  const later = useSessions((s) => presentedSnapshot(s).counts.scheduled ?? 0);
   const costumes = useSessions((s) => s.costumes);
   const mode = useIsland((s) => s.settings.sideFigures);
   useAgents((s) => s.snapshot);
@@ -216,6 +220,18 @@ export function SessionsSide({ geometry, size }: { geometry: Geometry; size: Siz
       ),
     });
   }
+
+  if (later > 0)
+    items.push({
+      key: "scheduled",
+      length: mark + 3 + countLength(frame),
+      node: (
+        <span className="side-mark" style={{ color: SCHEDULED_TINT, gap: 3 }}>
+          <ClockMark size={Math.min(frame.inner, mark * 0.9)} />
+          <b style={{ fontSize: frame.text, lineHeight: SIDE_LINE }}>{later}</b>
+        </span>
+      ),
+    });
 
   return (
     <SideStack

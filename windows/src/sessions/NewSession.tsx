@@ -10,6 +10,7 @@
 import {
   BadgeCheck,
   Check,
+  Clock,
   ChevronLeft,
   ChevronRight,
   CornerUpRight,
@@ -30,7 +31,7 @@ import {
   X,
 } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { tf, useLocale } from "../i18n";
+import { t, tf, useLocale } from "../i18n";
 import { useSettings } from "../settings/state";
 import { bridge, inTauri } from "../shared/bridge";
 import {
@@ -47,6 +48,7 @@ import {
   REMEMBER,
 } from "./Background";
 import { problemText } from "./format";
+import { type LaterPick, LaterPicker } from "./Later";
 import { ProviderMark } from "./glyphs";
 import {
   cleanedCommand,
@@ -179,6 +181,8 @@ export function NewSession() {
   const [chosen, setChosen] = useState<RecentFolder | null>(null);
   const [prompt, setPrompt] = useState("");
   const [starting, setStarting] = useState(false);
+  /** The last step's footer picks a time to start at (#512). */
+  const [later, setLater] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [models, setModels] = useState<NewSessionModels>({ claude: [], codex: [] });
   // The last choices of all projects, for a project with none of its own.
@@ -300,11 +304,16 @@ export function NewSession() {
         setNewCommand("");
         return;
       }
+      // The time picker closes first, keeping the prompt (#512).
+      if (later) {
+        setLater(false);
+        return;
+      }
       useSessions.setState({ composing: false });
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [adding]);
+  }, [adding, later]);
 
   useEffect(() => {
     if (step === "prompt") requestAnimationFrame(() => promptField.current?.focus());
@@ -332,6 +341,7 @@ export function NewSession() {
     if (target === step) return;
     setForward(STEPS.indexOf(target) > STEPS.indexOf(step));
     setAdding(false);
+    setLater(false);
     setStep(target);
   };
 
@@ -377,13 +387,13 @@ export function NewSession() {
     void start();
   };
 
-  const start = async () => {
+  const modelValue = model ? modelKey(model) : key;
+  const effortValue = effort?.id ?? "";
+  const keepsEffort = efforts.length > 0;
+
+  /** Saves what this start used, for the project and for one started for the first time. */
+  const rememberChoices = () => {
     if (!chosen) return;
-    setStarting(true);
-    setProblem(null);
-    const modelValue = model ? modelKey(model) : key;
-    const effortValue = effort?.id ?? "";
-    const keepsEffort = efforts.length > 0;
     const choices: NewSessionChoices = {
       agent,
       account: picksAccount ? account?.id : (accountChoice ?? undefined),
@@ -395,22 +405,7 @@ export function NewSession() {
       safeOff,
       safeCustom,
     };
-    const failure = await bridge.sessions.start(
-      chosen.path,
-      agent === "claude" ? configHome : chosen.configHome,
-      prompt.trim(),
-      background,
-      agent,
-      model?.id ?? null,
-      usesWorktree,
-      worktreeNameText.trim() || null,
-      safe,
-      effort?.id ?? null,
-    );
-    setStarting(false);
-    if (failure === "unavailable" && agent === "codex") setProblem(S.codexFailed);
-    else if (failure) setProblem(problemText(failure));
-    else if (failure === null) {
+    {
       saveChoices(chosen.path, choices);
       // The last choices of all projects, for one started for the first time.
       remember(REMEMBER.agent, agent);
@@ -433,8 +428,68 @@ export function NewSession() {
       const value = [...off].sort().join(",");
       remember(REMEMBER.noWorktree, value);
       setNoWorktree(value);
+    }
+  };
+
+  const start = async () => {
+    if (!chosen) return;
+    setStarting(true);
+    setProblem(null);
+    const failure = await bridge.sessions.start(
+      chosen.path,
+      agent === "claude" ? configHome : chosen.configHome,
+      prompt.trim(),
+      background,
+      agent,
+      model?.id ?? null,
+      usesWorktree,
+      worktreeNameText.trim() || null,
+      safe,
+      effort?.id ?? null,
+    );
+    setStarting(false);
+    if (failure === "unavailable" && agent === "codex") setProblem(S.codexFailed);
+    else if (failure) setProblem(problemText(failure));
+    else if (failure === null) {
+      rememberChoices();
       useSessions.setState({ composing: false });
     } else setProblem(agent === "codex" ? S.codexFailed : S.commandFailed);
+  };
+
+  /** Start at… (#512): the same start, kept by the service until its time. */
+  const schedule = async (pick: LaterPick) => {
+    if (!chosen || starting) return;
+    if (needsPrompt) {
+      setProblem(S.backgroundNeedsPrompt);
+      promptField.current?.focus();
+      return;
+    }
+    setStarting(true);
+    setProblem(null);
+    const id = await bridge.sessions.schedule(
+      {
+        folder: chosen.path,
+        configHome: (agent === "claude" ? configHome : chosen.configHome) ?? null,
+        prompt: prompt.trim(),
+        background,
+        agent,
+        model: model?.id ?? null,
+        effort: effort?.id ?? null,
+        worktree: usesWorktree,
+        worktreeName: worktreeNameText.trim() || null,
+        safeCommands: safe,
+      },
+      pick.at,
+      pick.limitReset,
+    );
+    setStarting(false);
+    if (id === null) {
+      setProblem(pick.at <= Date.now() / 1000 ? t("windows.sessions.laterPast") : t("windows.sessions.laterFull"));
+      return;
+    }
+    rememberChoices();
+    setLater(false);
+    useSessions.setState({ composing: false });
   };
 
   const index = STEPS.indexOf(step);
@@ -804,51 +859,86 @@ export function NewSession() {
           <div className="s-step-content">{pages[step]}</div>
         </div>
       </div>
-      <div className="s-step-footer">
-        {index > 0 ? (
+      {later && step === "prompt" ? (
+        <div className="s-step-footer s-later-footer">
+          <LaterPicker
+            agent={agent}
+            accountId={agent === "claude" ? account?.id : null}
+            busy={starting}
+            confirm={(time) => tf("windows.sessions.laterSchedule", time)}
+            onPick={(pick) => void schedule(pick)}
+            onCancel={() => setLater(false)}
+          />
+          {problem ? (
+            <span key={problem} className="s-new-message s-background-problem s-later-problem" role="alert">
+              {problem}
+            </span>
+          ) : null}
+        </div>
+      ) : (
+        <div className="s-step-footer">
+          {index > 0 ? (
+            <button
+              type="button"
+              className="s-step-arrow"
+              aria-label={S.previousStep}
+              title={S.previousStep}
+              onClick={() => go(STEPS[index - 1])}
+            >
+              <ChevronLeft size={14} strokeWidth={2.5} />
+            </button>
+          ) : null}
+          {problem ? (
+            <span key={problem} className="s-new-message s-background-problem" role="alert">
+              {problem}
+            </span>
+          ) : null}
+          <span className="s-background-gap" />
+          {index < STEPS.length - 1 ? (
+            <button
+              type="button"
+              className="s-step-arrow"
+              aria-label={S.nextStep}
+              title={S.nextStep}
+              disabled={!chosen}
+              onClick={() => go(STEPS[index + 1])}
+            >
+              <ChevronRight size={14} strokeWidth={2.5} />
+            </button>
+          ) : null}
+          {step === "prompt" ? (
+            // Start at… (#512): the footer turns into a time picker.
+            <button
+              type="button"
+              className="s-step-arrow s-later-open"
+              disabled={!canStart}
+              title={t("windows.sessions.startAt")}
+              aria-label={t("windows.sessions.startAt")}
+              onClick={() => {
+                setProblem(null);
+                setLater(true);
+              }}
+            >
+              <Clock size={12} strokeWidth={2.5} aria-hidden />
+              <span className="s-later-open-text">{t("windows.sessions.startAt")}</span>
+            </button>
+          ) : null}
           <button
             type="button"
-            className="s-step-arrow"
-            aria-label={S.previousStep}
-            title={S.previousStep}
-            onClick={() => go(STEPS[index - 1])}
+            className={`s-new-start${starting ? " is-starting" : ""}${needsPrompt ? " is-waiting" : ""}`}
+            disabled={!canStart}
+            aria-busy={starting}
+            title={needsPrompt ? S.backgroundNeedsPrompt : S.startSession}
+            onClick={startOrAsk}
           >
-            <ChevronLeft size={14} strokeWidth={2.5} />
+            <span className="s-new-start-text">
+              {needsPrompt ? <MessageSquareText size={11} /> : <Play size={10} fill="currentColor" />}
+              {step === "prompt" ? t("windows.sessions.startNow") : S.startSession}
+            </span>
+            <span className="s-new-spinner" aria-hidden />
           </button>
-        ) : null}
-        {problem ? (
-          <span key={problem} className="s-new-message s-background-problem" role="alert">
-            {problem}
-          </span>
-        ) : null}
-        <span className="s-background-gap" />
-        {index < STEPS.length - 1 ? (
-          <button
-            type="button"
-            className="s-step-arrow"
-            aria-label={S.nextStep}
-            title={S.nextStep}
-            disabled={!chosen}
-            onClick={() => go(STEPS[index + 1])}
-          >
-            <ChevronRight size={14} strokeWidth={2.5} />
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className={`s-new-start${starting ? " is-starting" : ""}${needsPrompt ? " is-waiting" : ""}`}
-          disabled={!canStart}
-          aria-busy={starting}
-          title={needsPrompt ? S.backgroundNeedsPrompt : S.startSession}
-          onClick={startOrAsk}
-        >
-          <span className="s-new-start-text">
-            {needsPrompt ? <MessageSquareText size={11} /> : <Play size={10} fill="currentColor" />}
-            {S.startSession}
-          </span>
-          <span className="s-new-spinner" aria-hidden />
-        </button>
-      </div>
+        </div>
+      )}
     </div>
   );
 }

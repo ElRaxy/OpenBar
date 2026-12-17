@@ -468,8 +468,11 @@ def codex_app_server(run: Run) -> str:
 
 
 CLAUDE_EVENTS = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "Stop"]
-# What a plugin of OpenCode's kind tells the island of one turn.
-PLUGIN_EVENTS = ["created", "prompt", "tool"]
+# What a plugin of OpenCode's kind tells the island of one turn. Each event goes
+# on its own connection, and Pi 1.10 starts the session and the turn in the same
+# moment, so `created` and `prompt` can land either way round; the island takes
+# them in any order (it makes the session on whichever comes first).
+PLUGIN_EVENTS = [("created", "prompt"), "tool"]
 PROMPT = "Write openbar-compat.txt"
 OPENAI_ENV = lambda r: {"OPENAI_BASE_URL": f"{r.env['MOCK_BASE']}/v1", "OPENAI_API_KEY": "openbar-mock",  # noqa: E731
                         "OPENAI_MODEL": "m"}

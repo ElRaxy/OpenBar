@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { resolve } from "../shared/prefs";
-import { countdown, resumeNote } from "./LimitResume";
+import { countdown, minutesLeft, resumeNote } from "./LimitResume";
 import type { AutoContinue } from "./types";
 
 const NOW = 1_792_600_000;
@@ -19,8 +19,19 @@ describe("continue after the limit", () => {
     expect(countdown(0.2)).toBe("0:01");
   });
 
+  it("says the time left in minutes on the card, never a clock", () => {
+    expect(minutesLeft(960, "en-US")).toBe("16 min");
+    expect(minutesLeft(959.2, "en-US")).toBe("16 min");
+    expect(minutesLeft(10, "en-US")).toBe("1 min");
+    expect(minutesLeft(-5, "en-US")).toBe("1 min");
+    expect(minutesLeft(3_900, "en-US")).toBe("1 hr, 5 min");
+    expect(minutesLeft(3_600, "en-US")).toBe("1 hr");
+    expect(minutesLeft(960, "es")).toBe("16 min");
+    expect(minutesLeft(960, "en-US")).not.toContain(":");
+  });
+
   it("says what is coming or what happened", () => {
-    expect(resumeNote(scheduled, NOW, "en-US")).toContain("5:00");
+    expect(resumeNote(scheduled, NOW, "en-US")).toBe("Continues in 5 min");
     expect(resumeNote({ ...scheduled, on: false }, NOW, "en-US")).toBeNull();
     expect(resumeNote({ ...scheduled, state: "sending" }, NOW, "en-US")).toBe("Continuing…");
     const sent = { ...scheduled, state: "continued", sentAt: NOW } as const;

@@ -20,6 +20,7 @@ mod calendar;
 mod capture;
 mod clipboard;
 mod com;
+mod desktop_look;
 mod diagnostics;
 mod discord_keys;
 mod discord_reply;
@@ -339,6 +340,7 @@ pub fn run() {
             recorder::recorder_running,
             recorder::recorder_reveal,
             locale::locale_settings,
+            desktop_look::desktop_look,
             tray::tray_battery_warning,
             tray::tray_sessions_update,
             tray::tray_sessions_icon,
@@ -458,6 +460,13 @@ pub fn run() {
             sessions::service::sessions_stop,
             sessions::service::sessions_stop_running,
             sessions::service::sessions_set_auto_continue,
+            sessions::service::sessions_schedule_start,
+            sessions::service::sessions_schedule_update,
+            sessions::service::sessions_schedule_cancel,
+            sessions::service::sessions_schedule_start_now,
+            sessions::service::sessions_queue_prompt,
+            sessions::service::sessions_queued_edit,
+            sessions::service::sessions_queued_remove,
             sessions::service::sessions_compact,
             sessions::service::sessions_open,
             sessions::service::sessions_teammate_open,

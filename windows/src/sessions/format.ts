@@ -17,6 +17,8 @@ export const WAITING_TINT = "#FFC747";
 export const FINISHED_TINT = "#5CD685";
 /** Coral, apart from waiting's amber: the work stopped and waits on the plan. */
 export const LIMITED_TINT = "#FF756B";
+/** Sessions to start later (#512): the island's own dim white, as nothing runs yet. */
+export const SCHEDULED_TINT = "rgba(255, 255, 255, 0.72)";
 export const IDLE_TINT = "rgba(255,255,255,0.45)";
 export const LINK = "#6BA8FF";
 

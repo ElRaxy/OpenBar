@@ -28,9 +28,17 @@ final class ClaudeSessionService: ObservableObject {
     var externalWaiting = 0 {
         didSet {
             guard externalWaiting != oldValue, running else { return }
-            counts = ClaudeSessionCounts(SesionesOlvidadas.contables(sessions, ahora: Date()), external: externalWaiting)
+            counts = ClaudeSessionCounts(SesionesOlvidadas.contables(sessions, ahora: Date()), external: externalWaiting,
+                                         scheduled: SessionSchedule.count(scheduled))
         }
     }
+    /// Sessions to start later, and prompts queued for when a turn ends
+    /// (#512), as the schedule last saved them. Main thread.
+    @Published private(set) var scheduled: [SessionSchedule.ScheduledStart] = []
+    @Published private(set) var queuedPrompts: [SessionSchedule.QueuedPrompt] = []
+    /// Closes Start at…'s picker while New session shows it, so Escape
+    /// closes the picker before the page (#512). Main thread.
+    var closeLaterPicker: (() -> Void)?
     /// The session whose page is open.
     @Published var focusedID: String?
     /// What the person is writing to each session, kept while the island closes.
@@ -194,6 +202,11 @@ final class ClaudeSessionService: ObservableObject {
     private var quietMarks = SessionQuiet.Marks()
     /// Continue after the limit resets (#511). Queue.
     private var resumer = SessionLimitResume()
+    /// Starts for later and queued prompts (#512), read from their file at
+    /// first use. Queue.
+    private lazy var later = SessionSchedule(data: Self.scheduleURL.flatMap { try? Data(contentsOf: $0) })
+    /// The schedule's revision last saved and shown; -1 before the first. Queue.
+    private var shownScheduleRevision = -1
     private var quietRules: [SessionQuiet.Rule] = []
     /// Asks approval rules answer after they were published, by request (#513).
     private var ruled: [String: ApprovalRules.RuledAsk] = [:]
@@ -4303,6 +4316,7 @@ final class ClaudeSessionService: ObservableObject {
         // Muted and hidden by the person, one by one or by folder (#310).
         var assessed = SessionQuiet.decorate(withRunning, marks: quietMarks, rules: quietRules)
         continueAfterLimits(&assessed, now: now)
+        runSchedule(assessed, now: now)
         inspection.retain(assessed)
         SessionAutoMode.log.prune(listed: Set(assessed.map(\.id)), now: now)
         PhoneAnswerLog.shared.prune(listed: Set(assessed.map(\.id)), now: now)
@@ -4340,7 +4354,8 @@ final class ClaudeSessionService: ObservableObject {
                 if ClaudeAccounts.inUse(shown).contains(where: { !known.contains($0) }) { checkHooks() }
                 updateAccountLabels()
                 // «Olvidadas» don't count as waiting on the closed island or the menu bar (VanguardIA fork).
-                counts = ClaudeSessionCounts(SesionesOlvidadas.contables(shown, ahora: now), external: externalWaiting)
+                counts = ClaudeSessionCounts(SesionesOlvidadas.contables(shown, ahora: now), external: externalWaiting,
+                                             scheduled: SessionSchedule.count(scheduled))
                 if autoAllowed != allowed { autoAllowed = allowed }
                 // An answered ask, or a session that left, forgets its
                 // request: one coming back (Codex numbers requests afresh
@@ -4425,6 +4440,150 @@ final class ClaudeSessionService: ObservableObject {
     func setAutoContinue(_ id: String, on: Bool) {
         queue.async { [self] in
             if resumer.setOn(id, on) { publish(now: Date()) }
+        }
+    }
+
+    // MARK: Later (#512)
+
+    /// Where the starts for later and the queued prompts are kept.
+    static var scheduleURL: URL? {
+        PrivateFileStore.containerURL?
+            .appendingPathComponent("sessions", isDirectory: true)
+            .appendingPathComponent(SessionSchedule.fileName, isDirectory: false)
+    }
+
+    /// Steps the schedule (#512): starts what is due through the same path
+    /// as Start, and sends what is due through the reply path, on the main
+    /// thread as any reply; the answers come back here. Queue.
+    private func runSchedule(_ sessions: [ClaudeSession], now: Date) {
+        let due = later.step(sessions, now: now.timeIntervalSince1970)
+        for id in due.starts {
+            guard let request = later.start(id)?.request else { continue }
+            launch(request, scheduled: id, completion: nil)
+        }
+        for item in due.prompts {
+            guard let session = sessions.first(where: { $0.id == item.session }) else { continue }
+            DispatchQueue.main.async { [self] in
+                send(item.text, to: session, images: []) { [weak self] failure in
+                    guard let self else { return }
+                    let refusal = failure.map(SessionLimitResume.reason)
+                    DiagnosticsLog.info("sessions", "queued prompt: " + (refusal ?? "sent"))
+                    queue.async { [self] in
+                        later.sent(item.id, refusal: refusal, now: Date().timeIntervalSince1970)
+                        saveSchedule()
+                        publish(now: Date())
+                    }
+                }
+            }
+        }
+        saveSchedule()
+    }
+
+    /// Starts a scheduled session as Start would have then. Queue.
+    private func launch(_ request: SessionSchedule.StartRequest, scheduled id: String,
+                        completion: ((String?) -> Void)?) {
+        DispatchQueue.main.async { [self] in
+            startSession(in: request.folder, configHome: request.configHome, prompt: request.prompt,
+                         background: request.background, provider: request.provider, model: request.model,
+                         effort: request.effort, worktree: request.worktree, worktreeName: request.worktreeName,
+                         safeCommands: request.safeCommands) { [weak self] failure in
+                DiagnosticsLog.info("sessions", "scheduled start: " + (failure == nil ? "started" : "failed"))
+                completion?(failure)
+                guard let self else { return }
+                queue.async { [self] in
+                    later.started(id, failure: failure)
+                    saveSchedule()
+                    publish(now: Date())
+                }
+            }
+        }
+    }
+
+    /// Saves the schedule and shows it, once it changed. Queue.
+    private func saveSchedule() {
+        guard later.revision != shownScheduleRevision else { return }
+        let first = shownScheduleRevision < 0
+        shownScheduleRevision = later.revision
+        let starts = later.starts
+        let prompts = later.prompts
+        // Nothing to write while the lists are what the file held; a change
+        // made by the first step after launch is written like any other.
+        if !first || later.revision > 0, let url = Self.scheduleURL, let data = later.encoded(),
+           PrivateFileStore.createDirectory(at: url.deletingLastPathComponent()) {
+            PrivateFileStore.write(data, to: url)
+        }
+        DispatchQueue.main.async { [self] in
+            if scheduled != starts { scheduled = starts }
+            if queuedPrompts != prompts { queuedPrompts = prompts }
+            let count = SessionSchedule.count(starts)
+            if counts.scheduled != count { counts.scheduled = count }
+        }
+    }
+
+    /// Start at…: keeps New session's choices to start them at `at`. Calls
+    /// back on the main thread with the start's id, or nil for a time that
+    /// passed or a full list.
+    func scheduleStart(_ request: SessionSchedule.StartRequest, at: Date, limitReset: Bool,
+                       completion: @escaping (String?) -> Void) {
+        queue.async { [self] in
+            let now = Date()
+            let id = at > now ? later.add(request, at: at.timeIntervalSince1970, limitReset: limitReset,
+                                             now: now.timeIntervalSince1970) : nil
+            saveSchedule()
+            DispatchQueue.main.async { completion(id) }
+        }
+    }
+
+    /// Edit on a scheduled start: its time and first prompt.
+    func updateScheduledStart(_ id: String, at: Date, limitReset: Bool, prompt: String) {
+        queue.async { [self] in
+            later.update(id, at: at.timeIntervalSince1970, limitReset: limitReset, prompt: prompt)
+            saveSchedule()
+        }
+    }
+
+    /// Cancel, or Skip on a missed start.
+    func cancelScheduledStart(_ id: String) {
+        queue.async { [self] in
+            later.cancel(id)
+            saveSchedule()
+        }
+    }
+
+    /// Start now on a scheduled start; calls back on the main thread with
+    /// what went wrong.
+    func startScheduledNow(_ id: String, completion: @escaping (String?) -> Void) {
+        queue.async { [self] in
+            guard let request = later.takeNow(id) else {
+                return DispatchQueue.main.async { completion(nil) }
+            }
+            saveSchedule()
+            launch(request, scheduled: id, completion: completion)
+        }
+    }
+
+    /// Send when done: the words wait under the reply field and go in once
+    /// the session's turn ends. False for empty words or a full queue.
+    func queuePrompt(_ text: String, for session: ClaudeSession, completion: ((Bool) -> Void)? = nil) {
+        queue.async { [self] in
+            let id = later.queue(session, text: text, now: Date().timeIntervalSince1970)
+            saveSchedule()
+            publish(now: Date())
+            DispatchQueue.main.async { completion?(id != nil) }
+        }
+    }
+
+    func editQueuedPrompt(_ id: String, text: String) {
+        queue.async { [self] in
+            later.edit(id, text: text)
+            saveSchedule()
+        }
+    }
+
+    func removeQueuedPrompt(_ id: String) {
+        queue.async { [self] in
+            later.remove(id)
+            saveSchedule()
         }
     }
 

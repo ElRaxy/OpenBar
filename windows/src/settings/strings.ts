@@ -373,6 +373,33 @@ export const T = {
     get restorePosition() {
       return t("windows.settings.layout.restorePosition");
     },
+    get coachTitle() {
+      return t("windows.settings.layout.coachTitle");
+    },
+    get coachBody() {
+      return t("windows.settings.layout.coachBody");
+    },
+    get coachDone() {
+      return t("windows.settings.layout.coachDone");
+    },
+    get showMeHow() {
+      return t("windows.settings.layout.showMeHow");
+    },
+    get screenEdge() {
+      return t("windows.settings.layout.screenEdge");
+    },
+    get edgeTop() {
+      return t("windows.settings.layout.edgeTop");
+    },
+    get edgeBottom() {
+      return t("windows.settings.layout.edgeBottom");
+    },
+    get edgeLeft() {
+      return t("windows.settings.layout.edgeLeft");
+    },
+    get edgeRight() {
+      return t("windows.settings.layout.edgeRight");
+    },
     get sectionTileStyle() {
       return t("windows.settings.layout.sectionTileStyle");
     },

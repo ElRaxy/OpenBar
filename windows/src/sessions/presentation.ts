@@ -7,6 +7,11 @@ import { codexServer, type Session, type Snapshot } from "./types";
 
 type AutoAllow = Record<string, boolean>;
 
+/** Starts still to come or to answer: waiting, missed, or that failed (#512). */
+export function scheduledCount(snapshot: Pick<Snapshot, "scheduled">): number {
+  return (snapshot.scheduled ?? []).filter((s) => s.state !== "starting").length;
+}
+
 /** Include the brief status-only frames before/after the actual request. */
 export function hidesAutoApproval(session: Session, autoAllow: AutoAllow): boolean {
   return (
@@ -63,6 +68,10 @@ function present(snapshot: Snapshot, autoAllow: AutoAllow): Snapshot {
   // Hidden sessions stay out of the count, as they do from `finished` (ClaudeSessionCounts).
   const open = snapshot.sessions.reduce((sum, session) => sum + (isHidden(session) ? 0 : openCount(session)), 0);
   if (open !== (snapshot.counts.open ?? 0)) snapshot = { ...snapshot, counts: { ...snapshot.counts, open } };
+  // The clock on the closed island while anything waits to start (#512).
+  const scheduled = scheduledCount(snapshot);
+  if (scheduled !== (snapshot.counts.scheduled ?? 0))
+    snapshot = { ...snapshot, counts: { ...snapshot.counts, scheduled } };
   let hidden = 0;
   const sessions = snapshot.sessions.map((session) => {
     if (!hidesAutoApproval(session, autoAllow)) return session;

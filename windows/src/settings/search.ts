@@ -23,6 +23,8 @@ function settingsByPage(): Record<SettingsPageId, Setting[]> {
   const { general, layout, content, activity, behavior, calendar, system, clipboard, controls, sessions } = T;
   const layoutSettings: Setting[] = [
     [layout.restorePosition, layout.positionHint],
+    [layout.screenEdge, `${layout.edgeTop} ${layout.edgeBottom} ${layout.edgeLeft} ${layout.edgeRight}`],
+    [layout.showMeHow, layout.coachBody],
     [layout.shape, layout.shapeCaption],
     [layout.notchFit, layout.notchFitCaption],
     [layout.shoulderWidth, layout.shoulderWidthCaption, layout.notchFit],

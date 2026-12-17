@@ -153,7 +153,8 @@ startSharedState("island");
 /** The share the strip was last measured with. */
 let lastLimitShare: string | null = null;
 
-/** Sessions show beside the camera while any is working, waiting, stopped by a limit or done. */
+/** Sessions show beside the camera while any is working, waiting, stopped by a limit or done, or
+ * while a start waits for later (#512). */
 function syncSessionsActivity() {
   // A waiting question from a script or an agent counts as waiting (#410).
   const counts = withQuestions(
@@ -161,7 +162,8 @@ function syncSessionsActivity() {
     waitingQuestions(useExternal.getState().items),
   );
   const island = useIsland.getState();
-  const empty = counts.working + counts.waiting + (counts.limited ?? 0) + counts.finished === 0;
+  const empty =
+    counts.working + counts.waiting + (counts.limited ?? 0) + counts.finished + (counts.scheduled ?? 0) === 0;
   if (empty || !shown("sessions") || !useSessions.getState().prefs.live) {
     lastLimitShare = null;
     island.setActivity("sessions", null);

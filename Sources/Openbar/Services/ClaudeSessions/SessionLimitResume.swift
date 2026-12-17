@@ -226,7 +226,7 @@ struct SessionLimitResume {
     }
 
     /// Time left in whole minutes, rounded up: «16 min», «1 h, 5 min». Under the card's «Continue at 15:55» a clock
-    /// like 16:00 read as another time (VanguardIA fork, 16-12).
+    /// like 16:00 read as another time.
     static func minutesLeft(_ seconds: TimeInterval, locale: Locale) -> String {
         let minutes = seconds.isFinite ? max(1, Int((seconds / 60).rounded(.up))) : 1
         let formatter = DateComponentsFormatter()

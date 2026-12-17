@@ -649,6 +649,12 @@ struct NotchClaudeSessionComposer: View {
             && draft.wrappedValue.isEmpty && service.attachments[session.id] == nil
     }
 
+    /// Send when done is offered (#512).
+    private var queueable: Bool {
+        !sending && !recording
+            && NotchSendWhenDoneButton.shows(session, draft: draft.wrappedValue, images: service.attachments[session.id] != nil)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             NotchClaudeAttachmentStrip(sessionID: session.id, text: text, side: 54)
@@ -686,6 +692,10 @@ struct NotchClaudeSessionComposer: View {
                     // While it works and nothing is written, Send makes way for Stop (#309).
                     NotchSessionStopButton(session: session, side: 38, text: text) { stopFailed = $0 }
                 } else {
+                // Send when done, while it works (#512).
+                if queueable {
+                    NotchSendWhenDoneButton(session: session, draft: draft, text: text, side: 38)
+                }
                 Button(action: send) {
                     Group {
                         if sending { ProgressView().controlSize(.small) } else {
@@ -704,6 +714,8 @@ struct NotchClaudeSessionComposer: View {
                 }
             }
             .animation(.easeOut(duration: 0.15), value: stopping)
+            .animation(.easeOut(duration: 0.15), value: queueable)
+            NotchQueuedPrompts(session: session, text: text, size: 12)
             HStack {
                 if let problem {
                     Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)

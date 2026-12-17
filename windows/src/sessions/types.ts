@@ -721,6 +721,50 @@ export interface Counts {
   /** Open items the finished sessions' last turns left (#404); counted in the island. */
   open?: number;
   finished: number;
+  /** Sessions to start later, waiting or missed (#512); counted in the island. */
+  scheduled?: number;
+}
+
+/** What New session starts with (scheduled.rs StartRequest). */
+export interface StartRequest {
+  folder: string;
+  configHome: string | null;
+  prompt: string;
+  background: boolean;
+  agent: Provider;
+  model: string | null;
+  effort: string | null;
+  worktree: boolean;
+  worktreeName: string | null;
+  safeCommands: string[];
+}
+
+/** A session to start later (#512; scheduled.rs ScheduledStart). Times in seconds. */
+export interface ScheduledStart {
+  id: string;
+  at: number;
+  /** Picked as "when my limit resets". */
+  limitReset: boolean;
+  request: StartRequest;
+  project: string;
+  created: number;
+  /** missed: its time passed while Openbar was closed or the computer slept. */
+  state: "waiting" | "missed" | "starting" | "failed";
+  reason?: string;
+}
+
+/** A prompt queued for when a session's turn ends (#512; scheduled.rs QueuedPrompt). */
+export interface QueuedPrompt {
+  id: string;
+  session: string;
+  text: string;
+  created: number;
+  provider: string;
+  project: string;
+  name: string;
+  /** unsent: its session ended, or the reply couldn't reach it. */
+  state: "waiting" | "sending" | "unsent";
+  reason?: string;
 }
 
 export interface Snapshot {
@@ -738,6 +782,10 @@ export interface Snapshot {
   hooksInstalled: boolean;
   /** The agent teams sessions lead, by session id (#311); joined to the sessions on arrival. */
   teams?: Record<string, Team>;
+  /** Sessions to start later (#512), in the order they were made. */
+  scheduled?: ScheduledStart[];
+  /** Prompts queued for a turn's end, and those left unsent (#512). */
+  queued?: QueuedPrompt[];
 }
 
 export type SessionEvent =

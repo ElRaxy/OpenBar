@@ -54,6 +54,14 @@
 - Prompts, replies and files stay on your machine, unless you turn on notifications away from the computer (Telegram and Discord). Openbar sends one anonymous usage ping a day, which you can switch off ([privacy](docs/PRIVACY.md)).
 - A menu bar toolkit comes with it: a volume mixer, a system monitor, clipboard history and more.
 
+## On your phone
+
+<p align="center">
+  <img src="docs/assets/readme/openbar-phone.gif" width="100%" alt="Your agents, from your phone. Telegram on one phone and Discord on another, with a thread per session: a command is allowed, a question answered and a reply typed on the phone lands in the session on the MacBook in the middle">
+</p>
+
+Step away from the computer and your sessions follow you to Telegram or Discord, through a bot you make yourself. Every session gets its own thread that reads like a chat with the agent. From there you can allow a command or answer a question with the island's buttons, type or record a reply, or start a new session and pick its model. It stays off until you set it up, and works the same on Mac, Windows and Linux. The guide with pictures is at [openbar.run/phone](https://openbar.run/phone), and the details are in [docs/away-notifications.md](docs/away-notifications.md).
+
 ## Install
 
 **Mac** (Apple Silicon, macOS 14 or later), with Homebrew:

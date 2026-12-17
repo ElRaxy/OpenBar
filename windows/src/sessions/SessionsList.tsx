@@ -57,6 +57,8 @@ import { TeamRows } from "./team/TeamRows";
 import { teamActivity } from "./team/team";
 import { placeExternal, useExternal } from "./external";
 import { ExternalRows } from "./ExternalRows";
+import { LaterSection } from "./Later";
+import { unsent } from "./schedule";
 
 /** waitingPermission 0 · waitingInput 1 · working 2 · limited 3 · background 4 · finished 5 · idle 6 (§3.6). */
 const RANK: Record<Session["phase"], number> = {
@@ -96,6 +98,16 @@ export function SessionsList() {
   const now = useNow();
   // Notices and questions from scripts and agents (#410).
   const external = useExternal((s) => s.items);
+  // Starts scheduled for later and prompts left unsent list even with no session running (#512).
+  const later = useSessions((s) => (s.snapshot.scheduled?.length ?? 0) > 0 || unsent(s.snapshot.queued).length > 0);
+  if (sessions.length === 0 && external.length === 0 && later) {
+    return (
+      <div className="s-list">
+        <LaterSection />
+        <HiddenFooter />
+      </div>
+    );
+  }
   if (sessions.length === 0 && external.length === 0) {
     return (
       <>
@@ -113,7 +125,12 @@ export function SessionsList() {
         sessions={sessions}
         by={grouping}
         now={now}
-        top={top}
+        top={
+          <>
+            {top}
+            <LaterSection />
+          </>
+        }
         quick={!queue.shows}
         footer={<HiddenFooter />}
       />
@@ -122,6 +139,7 @@ export function SessionsList() {
     <div className="s-list">
       <ExternalRows items={placeExternal(external, grouping, []).top} now={now} />
       {top}
+      <LaterSection />
       <AnimatePresence initial={false}>
         {orderSessions(sessions).map((session) => (
           <motion.div

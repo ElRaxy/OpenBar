@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { resolve, join, dirname, basename } from "node:path";
 import { createServer } from "vite";
 import { checkSessionSettingsSpacing, checkSettingsSelect } from "./settings-select-cases.mjs";
-import { checkIslandPosition } from "./island-position-cases.mjs";
+import { checkIslandPosition, checkLayoutGuide } from "./island-position-cases.mjs";
 import { checkQuickAccessEditor } from "./quick-access-cases.mjs";
 import { checkActivityPicker } from "./activity-picker-cases.mjs";
 import { checkAutoAllow } from "./auto-allow-cases.mjs";
@@ -43,6 +43,7 @@ import { checkPreviewTaskbar, checkSideNotice } from "./side-notice-cases.mjs";
 import { checkSideFit } from "./side-fit-cases.mjs";
 import { checkSidePicker } from "./side-picker-cases.mjs";
 import { checkLimitResume } from "./limit-resume-cases.mjs";
+import { checkScheduled } from "./scheduled-cases.mjs";
 
 const browserPath = [
   process.env.ISLAND_TEST_BROWSER,
@@ -125,6 +126,8 @@ try {
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   if (process.argv.includes("--limit-resume")) {
     await checkLimitResume({ send, evaluate, base: server.resolvedUrls.local[0] });
+  } else if (process.argv.includes("--scheduled")) {
+    await checkScheduled({ send, evaluate, base: server.resolvedUrls.local[0] });
   } else if (process.argv.includes("--side-picker")) {
     await checkSidePicker({ send, evaluate, base: server.resolvedUrls.local[0] });
   } else if (process.argv.includes("--side-fit")) {
@@ -192,6 +195,13 @@ try {
     await checkActivityPicker({ send, evaluate, base: server.resolvedUrls.local[0] });
   } else if (process.argv.includes("--quick-access")) {
     await checkQuickAccessEditor({ send, evaluate, base: server.resolvedUrls.local[0] });
+  } else if (process.argv.includes("--layout-guide")) {
+    await send("Page.navigate", { url: `${server.resolvedUrls.local[0]}settings.html#layout` });
+    for (let i = 0; i < 100; i++) {
+      if (await evaluate(`!!document.querySelector('.st-island-drag')`).catch(() => false)) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    await checkLayoutGuide({ send, evaluate, base: server.resolvedUrls.local[0] });
   } else if (process.argv.includes("--position")) {
     await checkIslandPosition({ send, evaluate, base: server.resolvedUrls.local[0] });
   } else if (process.argv.includes("--settings-spacing")) {

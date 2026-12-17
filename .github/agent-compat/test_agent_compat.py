@@ -523,6 +523,17 @@ class Listener(unittest.TestCase):
         self.assertEqual(hook_listener.in_order(["Stop", "SessionStart"], ["SessionStart", "Stop"]), "Stop")
         self.assertEqual(hook_listener.in_order([], ["SessionStart"]), "SessionStart")
 
+    def test_a_group_may_come_in_any_order(self):
+        # Pi 1.10's turn, as the island heard it in run 49789996188.
+        heard = ["listen", "prompt", "model", "status", "created", "message", "tool", "tool", "message",
+                 "status", "reply", "deleted"]
+        self.assertIsNone(hook_listener.in_order(heard, check.PLUGIN_EVENTS))
+        self.assertIsNone(hook_listener.in_order(["created", "prompt", "tool"], check.PLUGIN_EVENTS))
+        # The whole group still comes before what follows it, and each of it must be heard.
+        self.assertEqual(hook_listener.in_order(["prompt", "tool", "created"], check.PLUGIN_EVENTS), "tool")
+        self.assertEqual(hook_listener.in_order(["prompt", "tool"], check.PLUGIN_EVENTS), "created")
+        self.assertEqual(hook_listener.in_order(["created", "prompt"], check.PLUGIN_EVENTS), "tool")
+
     def test_answers_are_the_islands_shape(self):
         self.assertEqual(json.loads(hook_listener.answer({"hook_event_name": "PermissionRequest"}, "allow")),
                          {"hookSpecificOutput": {"decision": {"behavior": "allow"},
