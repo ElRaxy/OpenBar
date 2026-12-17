@@ -27,11 +27,23 @@ export function countdown(seconds: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
 }
 
+/** Time left in whole minutes, rounded up: 16 min, or 1 hr, 5 min. Under the
+ *  card's "Continue at 15:55" a clock like 16:00 read as another time. */
+export function minutesLeft(seconds: number, locale: string): string {
+  const minutes = Number.isFinite(seconds) ? Math.max(1, Math.ceil(seconds / 60)) : 1;
+  const unit = (value: number, name: "hour" | "minute") =>
+    new Intl.NumberFormat(locale, { style: "unit", unit: name, unitDisplay: "short" }).format(value);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  const parts = [...(h > 0 ? [unit(h, "hour")] : []), ...(m > 0 ? [unit(m, "minute")] : [])];
+  return new Intl.ListFormat(locale, { type: "unit", style: "short" }).format(parts);
+}
+
 /** What the card says under its title, by state. */
 export function resumeNote(resume: AutoContinue, now: number, locale: string): string | null {
   switch (resume.state) {
     case "scheduled":
-      return resume.on ? tf("windows.sessions.continueIn", countdown(resume.dueAt - now)) : null;
+      return resume.on ? tf("windows.sessions.continueIn", minutesLeft(resume.dueAt - now, locale)) : null;
     case "sending":
       return t("windows.sessions.continueSending");
     case "continued":
