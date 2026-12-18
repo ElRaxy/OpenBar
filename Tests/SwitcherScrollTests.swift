@@ -23,6 +23,7 @@ enum SwitcherScrollContract {
         @Published var iconRowLayout: SwitcherIconRowLayout = .empty
         @Published var simple = false
         @Published var previews: [Int: Int] = [:]
+        @Published var grid = SwitcherGrid(columns: 5, rows: 6, visibleRows: 2)
         var sessionItems: [Item] = []
         var searchQuery = ""
         var screenWidth: CGFloat = 1440
@@ -64,6 +65,44 @@ enum SwitcherScrollContract {
         let onClose: () -> Void
         var body: some View { Color.clear.frame(width: SwitcherIconRowLayout.previewCardWidth, height: SwitcherIconRowLayout.previewCardHeight) }
     }
+    struct SwitcherGrid { static let cardWidth: CGFloat = 160, cardHeight: CGFloat = 100, spacing: CGFloat = 12
+                          let columns: Int, rows: Int, visibleRows: Int }
+    struct WindowCard: View {
+        let window: Item, preview: Int?, isSelected: Bool, animatesSelection: Bool
+        let onCommit: () -> Void, onClose: () -> Void
+        var body: some View { Color.clear.frame(width: SwitcherGrid.cardWidth, height: SwitcherGrid.cardHeight) }
+    }
+    static func scrollView(in view: NSView) -> NSScrollView? {
+        view as? NSScrollView ?? view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+    }
+    /// The card grid reveals the selection: 30 cards, five across, two rows seen.
+    @MainActor static func gridReveal(_ suite: TestSuite) {
+        let card = SwitcherGrid.cardHeight + SwitcherGrid.spacing
+        for instant in [false, true] {
+            let model = Model()
+            model.seed([30], selected: 0)
+            let hosting = NSHostingView(rootView: Grid(switcher: model, instantSelection: instant)
+                .frame(width: 5 * 172 - 12, height: 2 * card - SwitcherGrid.spacing))
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 300),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = hosting
+            defer { window.close() }
+            for index in [29, 0, 17, 18, 4] {
+                model.select(index: index)
+                let top = CGFloat(index / 5) * card
+                var clip = CGRect.zero
+                let deadline = Date().addingTimeInterval(0.5)
+                repeat {
+                    hosting.layoutSubtreeIfNeeded()
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.012))
+                    clip = scrollView(in: hosting)?.contentView.bounds ?? .zero
+                } while Date() < deadline && !(top >= clip.minY - 0.5 && top + card - SwitcherGrid.spacing <= clip.maxY + 0.5)
+                suite.expect(top >= clip.minY - 0.5 && top + card - SwitcherGrid.spacing <= clip.maxY + 0.5,
+                             "grid (instant=\(instant)): card \(index) at \(top) fits \(clip.minY)...\(clip.maxY)")
+            }
+        }
+    }
     struct SwitcherWindowTitleChip: View {
         let window: Item
         let isSelected: Bool
@@ -86,6 +125,7 @@ enum SwitcherScrollContract {
             else { UserDefaults.standard.removeObject(forKey: DefaultsKey.switcherPreviewSize) }
             NSApp.setActivationPolicy(previousPolicy)
         }
+        gridReveal(suite)
         func run(_ name: String, instantSelection: Bool = false,
                  _ body: (Model, (String) -> Void, () -> Void) -> Void) {
             let model = Model()

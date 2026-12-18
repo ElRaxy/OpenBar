@@ -1458,7 +1458,9 @@ def main():
           + declaration(switcher, "    private var selectedWindow:")
           + declaration(switcher, "    private var selectedAppWindows:")
           + declaration(switcher, "    private func revealSelection(")
-          + declaration("Sources/Openbar/UI/Notch/NotchComponents.swift", "enum ScrollReveal")
+          + "}\n" + declaration("Sources/Openbar/UI/Notch/NotchComponents.swift", "enum ScrollReveal")
+          + "struct Grid: View {\n@ObservedObject var switcher: Model\nvar instantSelection = false\n"
+          + "var body: some View { cardGrid }\n" + declaration(switcher, "    private var cardGrid:")
           + "}\n}\nextension SwitcherScrollContract.Model {\n"
           + "func search(_ query: String) { searchQuery = query; applySearchFilter(preferredItemID: selectedItemID) }\n"
           + declaration(switcher_service, "    private var selectedItemID:")
