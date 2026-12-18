@@ -396,7 +396,7 @@ enum SettingsDirectory {
                                                         FeatureStrings.notchAgents(language).resetsCard]),
                                         (.notchSessions, [FeatureStrings.notchClaudeSessions(language).title, "Claude Code",
                                                           "permission", "Terminal", "iTerm2", "Ghostty", "tmux", "zellij",
-                                                          "Herdr", "cmux", "Warp", "WezTerm", "kitty"]),
+                                                          "Herdr", "cmux", "Warp", "Orca", "WezTerm", "kitty"]),
                                         (.notchSessionHooks, [FeatureStrings.notchClaudeSessions(language).hooksTitle, "hooks"]),
                                         // Replies typed into an editor's terminal go through its extension.
                                         (.notchSessionBridge, [FeatureStrings.notchClaudeSessions(language).bridgeTitle,

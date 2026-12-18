@@ -111,6 +111,10 @@ it("names the tmux or zellij a local session's pane belongs to (#235)", () => {
   const herdr = rows([{ ...quiet, id: "h", host: "herdr", hostName: "Herdr" }]);
   expect(herdr).toContain("In a Herdr pane");
   expect(herdr).toContain(">Herdr</span>");
+  // #570: a terminal of Orca, whose tabs split into panes.
+  const orca = rows([{ ...quiet, id: "o", host: "orca", hostName: "Orca" }]);
+  expect(orca).toContain("In an Orca pane");
+  expect(orca).toContain(">Orca</span>");
   expect(rows([quiet])).not.toContain("s-multiplexer-mark");
   // A remote host's row names the host instead.
   expect(rows([{ ...quiet, id: "far", host: "remote", remote: "box" }])).not.toContain("s-multiplexer-mark");

@@ -193,6 +193,7 @@ struct MetricsTests {
                 ClaudeDesktopTests.run(suite)
                 AlacrittyHostTests.run(suite)
                 WarpHostTests.run(suite)
+                OrcaHostTests.run(suite)
                 HookPageTests.run(suite)
                 ClaudeFileDiffTests.run(suite)
                 VoiceReplyTests.run(suite)

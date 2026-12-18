@@ -493,7 +493,9 @@ export const S = {
       ? tf("windows.sessions.containerHelp", containerTitle(alias))
       : tf("windows.sessions.remoteHelp", alias),
   // #235: the tmux or zellij a session's pane belongs to, and one with no terminal attached.
-  multiplexerHelp: (name: string) => tf("windows.sessions.multiplexerHelp", name),
+  // "In an Orca pane": English's article before a vowel (#570).
+  multiplexerHelp: (name: string) =>
+    tf("windows.sessions.multiplexerHelp", name).replace(/^In a (?=[AEIOU])/, "In an "),
   /** "Cline in VS Code": an agent that runs in an editor's own panel (#241). */
   agentInEditor: (agent: string, editor: string) => tf("windows.sessions.agentInEditor", agent, editor),
   get detachedAttach() {

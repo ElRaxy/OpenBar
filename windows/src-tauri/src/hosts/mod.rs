@@ -16,6 +16,7 @@ pub mod bridge_installer;
 pub mod console;
 pub mod herdr;
 pub mod jetbrains;
+pub mod orca;
 pub mod process;
 pub mod warp;
 pub mod wezterm;
@@ -95,6 +96,14 @@ pub enum Host {
         focus: String,
         app_pid: u32,
     },
+    /// A terminal of Orca (#570), by the handle Orca put in the session's
+    /// environment and the data folder of the Orca that runs it, whose file
+    /// names the socket Orca answers on (Linux and Windows).
+    #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+    Orca {
+        handle: String,
+        user_data: String,
+    },
     /// Some other terminal owns the session (no replies, Open only raises
     /// it), named so the island can say which.
     App {
@@ -117,6 +126,7 @@ impl Host {
                 | Host::Kitty { .. }
                 | Host::Alacritty { .. }
                 | Host::Warp { .. }
+                | Host::Orca { .. }
         ) || matches!(self, Host::JetBrains { ide_pid, .. } if jetbrains::listening(*ide_pid))
     }
 
@@ -143,6 +153,7 @@ impl Host {
             Host::Kitty { .. } => Some("kitty".into()),
             Host::Alacritty { .. } => Some("Alacritty".into()),
             Host::Warp { .. } => Some("Warp".into()),
+            Host::Orca { .. } => Some("Orca".into()),
             Host::App { name } => Some(name.clone()),
             Host::Conhost | Host::Unknown => None,
         }
@@ -151,8 +162,10 @@ impl Host {
 
 /// Terminals the island can only bring forward, by their program's name.
 /// WezTerm is here too: without the variables of its pane it is one of them.
-const TERMINALS: [(&str, &str); 8] = [
+const TERMINALS: [(&str, &str); 9] = [
     ("wezterm-gui.exe", "WezTerm"),
+    // Without its terminal's handle (#570).
+    ("orca.exe", "Orca"),
     ("mintty.exe", "Git Bash"),
     ("warp.exe", "Warp"),
     ("tabby.exe", "Tabby"),
@@ -223,6 +236,39 @@ pub fn herdr_host(
         server,
         program: herdr::program_of(process::image_path(server).as_deref()),
     })
+}
+
+/// A terminal of Orca (#570), when the session's environment names one and
+/// no other terminal or editor is the app nearest the session: Orca runs
+/// its terminals from a daemon of its own, so above the session there is
+/// Orca or, once the app restarted, nothing known at all. A terminal or an
+/// editor started from an Orca tab keeps the tab's variables but is the
+/// nearer app; a multiplexer started in one is told after this.
+pub fn orca_host(
+    located: &Located,
+    environment: &std::collections::HashMap<String, String>,
+) -> Option<Host> {
+    let in_orca = match &located.host {
+        Host::Conhost | Host::Unknown => true,
+        Host::App { name } => name == "Orca",
+        _ => false,
+    };
+    if !in_orca {
+        return None;
+    }
+    let terminal = orca::terminal_of(environment)?;
+    Some(Host::Orca {
+        handle: terminal.handle,
+        user_data: terminal.user_data,
+    })
+}
+
+/// The terminal a Host::Orca names.
+fn orca_terminal(handle: &str, user_data: &str) -> orca::Terminal {
+    orca::Terminal {
+        handle: handle.to_owned(),
+        user_data: user_data.to_owned(),
+    }
 }
 
 /// The session still runs under that Herdr server.
@@ -357,6 +403,13 @@ pub fn locate(pid: u32) -> Option<Located> {
     }
     // Warp is reached by the pane its focus link names (#325).
     if let Some(host) = warp_host(&located, &chain, pid) {
+        located.host = host;
+    }
+    // Orca is reached by the terminal its handle names (#570).
+    if let Some(host) = orca_host(
+        &located,
+        &process::environment_values(pid, &orca::VARIABLES),
+    ) {
         located.host = host;
     }
     // A zellij pane wins over the console zellij runs in, once its server
@@ -625,6 +678,14 @@ fn type_reply(
             )
             .map_err(|_| DeliveryError::Unreachable)
         }
+        Host::Orca { handle, user_data } => orca::send(
+            &orca_terminal(handle, user_data),
+            text,
+            images,
+            false,
+            may_return,
+        )
+        .map_err(|_| DeliveryError::Unreachable),
         #[cfg(target_os = "linux")]
         Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } | Host::Warp { .. } => {
             crate::linux::hosts::deliver(pid, located, text, images, may_return)
@@ -765,7 +826,7 @@ pub fn press_all(pid: u32, located: &Located, keys: &[Key]) -> Result<(), Delive
 pub fn takes_keys(host: &Host) -> bool {
     match host {
         Host::WindowsTerminal { .. } | Host::Conhost => cfg!(windows),
-        Host::Wezterm { .. } | Host::Zellij { .. } | Host::Herdr { .. } => true,
+        Host::Wezterm { .. } | Host::Zellij { .. } | Host::Herdr { .. } | Host::Orca { .. } => true,
         Host::Tmux { .. } | Host::Kitty { .. } => cfg!(target_os = "linux"),
         // Into its console on Windows, into its window on Linux (#326, #325).
         Host::Alacritty { .. } | Host::Warp { .. } => cfg!(any(windows, target_os = "linux")),
@@ -826,6 +887,17 @@ pub fn press_times(pid: u32, located: &Located, key: Key, times: u32) -> Result<
             },
         )
         .map(|_| ())
+        .map_err(|_| DeliveryError::Unreachable),
+        // Orca writes into the terminal as typed (#570).
+        (_, Host::Orca { handle, user_data }) => orca::keys(
+            &orca_terminal(handle, user_data),
+            &match key {
+                Key::Enter | Key::Interrupt => String::new(),
+                _ => key.bytes().repeat(times as usize),
+            },
+            key == Key::Enter,
+            key == Key::Interrupt,
+        )
         .map_err(|_| DeliveryError::Unreachable),
         (_, Host::JetBrains { .. }) => bridge::steps(
             &located.ancestors,
@@ -1037,6 +1109,16 @@ pub fn focus(pid: u32, located: &Located, cwd: &str) -> bool {
                 None => true,
             }
         }
+        // Orca shows the terminal's worktree, tab and pane, then its window
+        // comes forward (#570).
+        Host::Orca { handle, user_data } => {
+            let Some(app) = orca::focus(&orca_terminal(handle, user_data)) else {
+                return false;
+            };
+            allow_foreground(app);
+            let _ = platform_raise_host(&[app], cwd);
+            true
+        }
         #[cfg(target_os = "linux")]
         Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } | Host::Warp { .. } => {
             crate::linux::hosts::focus(pid, located, cwd)
@@ -1130,6 +1212,15 @@ pub fn shown(pid: u32, located: &Located) -> Option<bool> {
             let outer = locate(client)?;
             shown(client, &outer)
         }
+        // Orca's window in front, on the terminal's worktree, tab and pane (#570).
+        Host::Orca { handle, user_data } => {
+            let terminal = orca_terminal(handle, user_data);
+            let reached = orca::reach(&terminal)?;
+            if !in_front(reached.runtime.pid) {
+                return Some(false);
+            }
+            orca::shown(&terminal, &reached.runtime, reached.worktree.as_deref()?)
+        }
         #[cfg(target_os = "linux")]
         Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } | Host::Warp { .. } => {
             crate::linux::hosts::shown(pid, located)
@@ -1206,6 +1297,7 @@ fn focus_client(client: u32, outer: &Located, cwd: &str) -> bool {
         | Host::Kitty { .. }
         | Host::Alacritty { .. }
         | Host::Warp { .. }
+        | Host::Orca { .. }
         | Host::Wezterm { .. }
         | Host::JetBrains { .. } => focus(client, outer, cwd),
         _ => {
@@ -1418,6 +1510,7 @@ pub fn types_codex(host: &Host) -> bool {
                 | Host::WindowsTerminal { .. }
                 | Host::Alacritty { .. }
                 | Host::Warp { .. }
+                | Host::Orca { .. }
         )
     } else {
         matches!(
@@ -1428,6 +1521,7 @@ pub fn types_codex(host: &Host) -> bool {
                 | Host::Kitty { .. }
                 | Host::Alacritty { .. }
                 | Host::Warp { .. }
+                | Host::Orca { .. }
                 | Host::Wezterm { .. }
         )
     }
@@ -1459,6 +1553,15 @@ pub fn deliver_codex(
         | Host::Conhost
         | Host::Alacritty { .. }
         | Host::Warp { .. } => console_type_as(pid, text, images, true),
+        // Plain keys too: Orca's terminals are ConPTY consoles (#570).
+        Host::Orca { handle, user_data } => orca::send(
+            &orca_terminal(handle, user_data),
+            text,
+            images,
+            true,
+            &|| true,
+        )
+        .map_err(|_| DeliveryError::Unreachable),
         _ => Err(DeliveryError::Unreachable),
     }
 }
@@ -2179,6 +2282,77 @@ mod tests {
                 name: (*n).into(),
             })
             .collect()
+    }
+
+    #[test]
+    fn an_orca_terminal_is_found_by_its_handle() {
+        let data = if cfg!(windows) {
+            r"C:\Users\me\AppData\Roaming\orca"
+        } else {
+            "/home/me/.config/orca"
+        };
+        let environment: std::collections::HashMap<String, String> = [
+            (orca::PROGRAM, "Orca"),
+            (orca::HANDLE, "term_5d51fd63-58df-495c-8079-3b90daca8601"),
+            (orca::USER_DATA, data),
+        ]
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+        let orca = Host::Orca {
+            handle: "term_5d51fd63-58df-495c-8079-3b90daca8601".into(),
+            user_data: data.into(),
+        };
+        let at = |host: Host| Located {
+            host,
+            ancestors: vec![1, 2],
+        };
+        // Under Orca's daemon, whose app may be gone, or under Orca itself.
+        assert_eq!(
+            orca_host(&at(Host::Conhost), &environment),
+            Some(orca.clone())
+        );
+        assert_eq!(
+            orca_host(&at(Host::Unknown), &environment),
+            Some(orca.clone())
+        );
+        assert_eq!(
+            orca_host(
+                &at(Host::App {
+                    name: "Orca".into()
+                }),
+                &environment
+            ),
+            Some(orca.clone())
+        );
+        assert_eq!(orca.display_name().as_deref(), Some("Orca"));
+        assert!(orca.accepts_replies());
+        assert!(takes_keys(&orca));
+        // A terminal or an editor started from an Orca tab keeps its variables
+        // but is the nearer app.
+        assert_eq!(
+            orca_host(&at(Host::WindowsTerminal { terminal_pid: 3 }), &environment),
+            None
+        );
+        assert_eq!(
+            orca_host(
+                &at(Host::Vscode {
+                    ide: "vscode".into(),
+                    ide_pid: 3
+                }),
+                &environment
+            ),
+            None
+        );
+        assert_eq!(
+            orca_host(
+                &at(Host::App {
+                    name: "WezTerm".into()
+                }),
+                &environment
+            ),
+            None
+        );
     }
 
     #[test]

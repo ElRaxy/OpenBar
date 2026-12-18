@@ -37,7 +37,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/terminal-hosts.md"><img src="docs/assets/readme/terminals/terminals.png" width="100%" alt="Open lands in the right window: Open and Reply reach sessions in Terminal, iTerm2, Ghostty, WezTerm, kitty, Alacritty, cmux, Warp, Windows Terminal, tmux, zellij, Herdr, the terminals of VS Code, Cursor, Windsurf and JetBrains IDEs, and Docker containers"></a>
+  <a href="docs/terminal-hosts.md"><img src="docs/assets/readme/terminals/terminals.png" width="100%" alt="Open lands in the right window: Open and Reply reach sessions in Terminal, iTerm2, Ghostty, WezTerm, kitty, Alacritty, cmux, Warp, Orca, Windows Terminal, tmux, zellij, Herdr, the terminals of VS Code, Cursor, Windsurf and JetBrains IDEs, and Docker containers"></a>
 </p>
 
 <p align="center">

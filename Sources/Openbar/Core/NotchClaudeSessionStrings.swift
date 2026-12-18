@@ -160,7 +160,12 @@ struct NotchClaudeSessionStrings {
     var attachFailed = "Couldn’t open a terminal"
     func detachedHelp(_ multiplexer: String) -> String { String(format: detachedHelpFormat, multiplexer) }
     var inMultiplexerFormat = "In a %@ pane"
-    func inMultiplexer(_ multiplexer: String) -> String { String(format: inMultiplexerFormat, multiplexer) }
+    func inMultiplexer(_ multiplexer: String) -> String {
+        let text = String(format: inMultiplexerFormat, multiplexer)
+        // "In an Orca pane": English's article before a vowel (#570).
+        guard text.hasPrefix("In a "), let first = multiplexer.first, "AEIOU".contains(first) else { return text }
+        return "In an " + text.dropFirst(5)
+    }
     var awayWaiting = "waiting for you"
     var awayError = "stopped on an error"
     var awayLimited = "hit a limit"

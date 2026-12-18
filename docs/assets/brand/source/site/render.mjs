@@ -260,6 +260,12 @@ async function grids() {
       for (const r of document.querySelectorAll("[data-reveal]")) r.dataset.reveal = "in";
       scrollTo(0, 0);
     }, sel);
+    // A lazy icon (Terminal's) in a section that was hidden may not have loaded yet.
+    await page.evaluate(async (sel) => {
+      const imgs = [...document.querySelectorAll(`${sel} img`)];
+      for (const img of imgs) img.loading = "eager";
+      await Promise.all(imgs.map((img) => img.decode().catch(() => {})));
+    }, sel);
     await page.waitForTimeout(800);
     const el = page.locator(sel);
     await el.screenshot({ path: join(out, `${name}.png`) });

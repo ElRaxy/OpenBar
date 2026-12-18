@@ -64,6 +64,13 @@ enum ClaudeSessionHosts {
         if let target = ClaudeCmuxSurface(environment: environment) {
             return .cmux(target)
         }
+        // Orca names the terminal in every shell it starts (#570), and its own
+        // TERM_PROGRAM, which a terminal started from an Orca tab replaces. A
+        // multiplexer started in one came first; an editor started from one
+        // keeps the variables too, which the process tree settles (`host(of:)`).
+        if let target = ClaudeOrcaTerminal(environment: environment) {
+            return .orca(target)
+        }
         // kitty and Alacritty leave a TERM_PROGRAM they inherited alone, so
         // one started from an editor's terminal still says "vscode"; the
         // TERM every terminal sets for itself tells them apart.
@@ -173,6 +180,7 @@ enum ClaudeSessionHosts {
         "ZELLIJ", "ZELLIJ_SESSION_NAME", "ZELLIJ_PANE_ID",
         "HERDR_ENV", "HERDR_PANE_ID", "HERDR_SOCKET_PATH", "HERDR_SESSION",
         "CMUX_SURFACE_ID", "CMUX_WORKSPACE_ID", "CMUX_SOCKET_PATH", "CMUX_BUNDLE_ID",
+        "ORCA_TERMINAL_HANDLE", "ORCA_USER_DATA_PATH",
         "WEZTERM_PANE", "WEZTERM_UNIX_SOCKET", "KITTY_WINDOW_ID", "KITTY_LISTEN_ON", ClaudeAlacritty.windowVariable,
         ClaudeWarp.focusVariable, ClaudeWarp.sessionVariable,
     ]

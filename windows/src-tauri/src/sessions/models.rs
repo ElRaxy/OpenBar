@@ -178,6 +178,8 @@ pub enum HostKind {
     /// A Warp pane, reached through its focus link and its console or
     /// window (#325).
     Warp,
+    /// A terminal of Orca, reached through Orca's socket API (#570).
+    Orca,
     App,
     /// No terminal at all: a whole session running in the background.
     Background,

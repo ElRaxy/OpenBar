@@ -2070,6 +2070,7 @@ impl Service {
                                     | HostKind::Kitty
                                     | HostKind::Alacritty
                                     | HostKind::Warp
+                                    | HostKind::Orca
                             )
                         }
                         _ => host.is_some_and(|l| l.host.accepts_replies()),
@@ -4709,7 +4710,11 @@ impl Service {
         ) && (matches!(
             located.host,
             hosts::Host::WindowsTerminal { .. } | hosts::Host::Conhost
-        ) || (cfg!(windows) && matches!(located.host, hosts::Host::Warp { .. })));
+        ) || (cfg!(windows)
+            && matches!(
+                located.host,
+                hosts::Host::Warp { .. } | hosts::Host::Orca { .. }
+            )));
         #[cfg(windows)]
         let plain_typed =
             plain.then(|| hosts::deliver_codex(entry.pid as u32, &located, text, &[]).is_ok());
@@ -5317,6 +5322,7 @@ fn host_kind(host: &hosts::Host) -> HostKind {
         hosts::Host::Kitty { .. } => HostKind::Kitty,
         hosts::Host::Alacritty { .. } => HostKind::Alacritty,
         hosts::Host::Warp { .. } => HostKind::Warp,
+        hosts::Host::Orca { .. } => HostKind::Orca,
         hosts::Host::App { .. } => HostKind::App,
         hosts::Host::Unknown => HostKind::Unknown,
     }

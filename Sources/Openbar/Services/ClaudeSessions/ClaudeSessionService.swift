@@ -4712,6 +4712,19 @@ extension ClaudeSessionHosts {
             }
         }
         host = cmuxChecked(host, pid: pid, environment: environment, bundle: bundle, device: device, port: port, owner: owner)
+        // Orca's variables reach whatever is started from its tabs, an editor
+        // or another terminal among them; only a session with nothing but
+        // Orca above it is in its terminal (#570). The others are the nearer
+        // app's, as before.
+        if case .orca = host, !ClaudeOrca.holds(pid: pid) {
+            for key in ClaudeOrcaTerminal.keys { environment[key] = nil }
+            if let inherited = environment["__CFBundleIdentifier"], ClaudeOrca.isBundle(inherited) { environment["__CFBundleIdentifier"] = nil }
+            let owner = ResponsibleProcess.regularAppOwner(of: pid)?.bundleIdentifier
+            host = classify(bundle: environment["__CFBundleIdentifier"], tty: device, port: port, environment: environment, owner: owner)
+            if case .jetbrains(let app, nil) = host {
+                host = .jetbrains(bundle: app, ide: ClaudeJetBrains.process(above: pid, bundle: app))
+            }
+        }
         // Alacritty on the Mac rarely has its own TERM (its terminfo isn't
         // installed with it), and one started from another terminal or an
         // editor's keeps that one's TERM_PROGRAM, bundle identifier and pane
@@ -4719,7 +4732,7 @@ extension ClaudeSessionHosts {
         // tell (#326). A multiplexer inside it stays the inner terminal.
         if environment[ClaudeAlacritty.windowVariable] != nil, let device {
             switch host {
-            case .tmux, .zellij, .herdr, .cmux, .background, .remote, .alacritty:
+            case .tmux, .zellij, .herdr, .cmux, .orca, .background, .remote, .alacritty:
                 break
             default:
                 if ClaudeAlacritty.app(above: pid) != nil { return .alacritty(tty: device) }
@@ -4832,6 +4845,9 @@ enum ClaudeHostFocus {
             // Its window, workspace and pane; else cmux as a whole.
             if ClaudeCmux.focus(target, pid: pid) { return true }
             return activate(target.bundle, window: nil)
+        case .orca(let target):
+            // Its window, worktree, tab and pane (#570).
+            return ClaudeOrca.focus(target, pid: pid)
         case .wezterm(let pane, let socket):
             guard let found = ClaudeWezTerm.focus(pane: pane, socket: socket, tty: ClaudeSessionHosts.tty(of: pid)) else {
                 return activate(ClaudeTerminalApps.wezterm, window: nil)
@@ -5051,6 +5067,8 @@ enum ClaudeTerminalReply {
             return ClaudeHerdr.send(steps, to: target, pid: session.pid)
         case .cmux(let target):
             return ClaudeCmux.send(steps, to: target, pid: session.pid)
+        case .orca(let target):
+            return ClaudeOrca.send(steps, to: target, pid: session.pid)
         case .wezterm(let pane, let socket):
             return ClaudeWezTerm.send(steps, pane: pane, socket: socket, tty: ClaudeSessionHosts.tty(of: session.pid))
         case .kitty(let window, let socket?):
@@ -5090,6 +5108,8 @@ enum ClaudeTerminalReply {
             return ClaudeHerdr.send(steps, to: target, pid: session.pid)
         case .cmux(let target):
             return ClaudeCmux.send(steps, to: target, pid: session.pid)
+        case .orca(let target):
+            return ClaudeOrca.send(steps, to: target, pid: session.pid)
         case .wezterm(let pane, let socket):
             return ClaudeWezTerm.send(steps, pane: pane, socket: socket, tty: ClaudeSessionHosts.tty(of: session.pid))
         case .kitty(let window, let socket?):
@@ -5122,6 +5142,8 @@ enum ClaudeTerminalReply {
             return ClaudeHerdr.send(steps, to: target, pid: session.pid)
         case .cmux(let target):
             return ClaudeCmux.send(steps, to: target, pid: session.pid)
+        case .orca(let target):
+            return ClaudeOrca.send(steps, to: target, pid: session.pid)
         case .wezterm(let pane, let socket):
             return ClaudeWezTerm.send(steps, pane: pane, socket: socket, tty: ClaudeSessionHosts.tty(of: session.pid))
         case .kitty(let window, let socket?):

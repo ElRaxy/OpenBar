@@ -19,6 +19,8 @@ const TERMINALS: &[(&str, &str)] = &[
     ("alacritty", "Alacritty"),
     ("warp", "Warp"),
     ("warp-terminal", "Warp"),
+    // Without its terminal's handle (#570); not `orca`, GNOME's screen reader.
+    ("orca-ide", "Orca"),
     ("tabby", "Tabby"),
     ("hyper", "Hyper"),
     ("rio", "Rio"),
@@ -169,6 +171,13 @@ fn locate_with(pid: u32, tmux_program: &str, kitten_program: &str) -> Option<Loc
         && warp::in_pane_terminal(&chain, &process::terminal_of)
         && warp::on_x11(*app_pid)
     {
+        located.host = host;
+    }
+    // Orca is reached by the terminal its handle names (#570).
+    if let Some(host) = crate::hosts::orca_host(
+        &located,
+        &process::environment_values(pid, &crate::hosts::orca::VARIABLES),
+    ) {
         located.host = host;
     }
     // A pane of zellij wins over the terminal around it, once its server runs the session.
