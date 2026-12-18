@@ -2,14 +2,18 @@
 // Copyright (C) 2026 Vorssaint
 
 //! The Claude desktop app's plan-usage history, a fallback for Claude's
-//! limits (AgentClaudeAppUsage.swift; spec 03 §2.1.3). Best effort: whether
-//! the Windows app writes `%APPDATA%\Claude\plan-usage-history.json` at all
-//! is unverified (§13.4). The file holds percentages only, so renewals are
-//! inferred from the readings.
+//! limits (AgentClaudeAppUsage.swift; spec 03 §2.1.3). The Windows app keeps
+//! `plan-usage-history.json` in its data folder, as the Mac app does: in
+//! `%APPDATA%\Claude`, the Store package's copy of it, or the folder a Store
+//! install moves it to (`claude_desktop::signed_in_folders`). The file holds
+//! percentages only, so renewals are inferred from the readings.
 
 use super::model::{LimitSource, LimitWindow, Limits, Provider, Time, WindowKind};
+use crate::sessions::claude_desktop::signed_in_folders;
 use std::collections::HashMap;
 use std::path::PathBuf;
+
+const HISTORY: &str = "plan-usage-history.json";
 
 /// A reading younger than this is fresh.
 pub const FRESHNESS: f64 = 30.0 * 60.0;
@@ -21,19 +25,38 @@ const WINDOWS: [(&str, WindowKind, i64, Option<&str>); 4] = [
     ("sn", WindowKind::Weekly, 10_080, Some("Sonnet")),
 ];
 
+fn env(key: &str) -> Option<PathBuf> {
+    std::env::var_os(key).map(PathBuf::from)
+}
+
 pub fn history_path() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|a| {
-        PathBuf::from(a)
-            .join("Claude")
-            .join("plan-usage-history.json")
-    })
+    history_in(&signed_in_folders(
+        env("APPDATA").as_deref(),
+        env("LOCALAPPDATA").as_deref(),
+    ))
+}
+
+/// The newest history among the app's data folders; with none there yet,
+/// where the first folder would keep it.
+fn history_in(folders: &[PathBuf]) -> Option<PathBuf> {
+    folders
+        .iter()
+        .map(|folder| folder.join(HISTORY))
+        .filter_map(|file| Some((std::fs::metadata(&file).ok()?.modified().ok()?, file)))
+        .max_by_key(|(modified, _)| *modified)
+        .map(|(_, file)| file)
+        .or_else(|| folders.first().map(|folder| folder.join(HISTORY)))
 }
 
 /// Whether the Claude desktop app is installed (its data or program folder).
 pub fn installed() -> bool {
-    let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
-    env("LOCALAPPDATA").is_some_and(|l| l.join("AnthropicClaude").is_dir())
-        || env("APPDATA").is_some_and(|a| a.join("Claude").is_dir())
+    let local = env("LOCALAPPDATA");
+    local
+        .as_deref()
+        .is_some_and(|l| l.join("AnthropicClaude").is_dir())
+        || signed_in_folders(env("APPDATA").as_deref(), local.as_deref())
+            .iter()
+            .any(|folder| folder.is_dir())
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -329,6 +352,78 @@ mod tests {
             .collect();
         super::samples(format!(r#"{{"version":2,"samples":[{}]}}"#, entries.join(",")).as_bytes())
             .unwrap()
+    }
+
+    #[test]
+    fn history_from_the_newest_data_folder() {
+        use std::time::{Duration, SystemTime};
+        let root = std::env::temp_dir().join(format!("openbar-claude-app-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let folders = signed_in_folders(Some(&root.join("Roaming")), Some(&root.join("Local")));
+        let first = folders[0].join(HISTORY);
+        // Nothing written yet: where the signed-in app would keep it.
+        assert_eq!(history_in(&folders), Some(first.clone()));
+        assert_eq!(history_in(&[]), None);
+        let moved = root
+            .join("Local")
+            .join("Claude-Data")
+            .join("claude_pzs8sxrjxfjjc")
+            .join(HISTORY);
+        for file in [&first, &moved] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, br#"{"version":2,"samples":[]}"#).unwrap();
+        }
+        let set = |file: &PathBuf, at: SystemTime| {
+            std::fs::File::options()
+                .write(true)
+                .open(file)
+                .unwrap()
+                .set_modified(at)
+                .unwrap();
+        };
+        let now = SystemTime::now();
+        set(&first, now - Duration::from_secs(3600));
+        set(&moved, now);
+        // A Store install that moved its data out writes only there.
+        assert_eq!(history_in(&folders), Some(moved.clone()));
+        set(&first, now + Duration::from_secs(60));
+        assert_eq!(history_in(&folders), Some(first));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_tie_goes_to_the_folder_a_store_install_moved_to() {
+        use std::time::{Duration, SystemTime};
+        let root =
+            std::env::temp_dir().join(format!("openbar-claude-app-tie-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let local = root.join("Local");
+        let folders = signed_in_folders(Some(&root.join("Roaming")), Some(&local));
+        let package = local
+            .join("Packages")
+            .join("Claude_pzs8sxrjxfjjc")
+            .join("LocalCache")
+            .join("Roaming")
+            .join("Claude")
+            .join(HISTORY);
+        let moved = local
+            .join("Claude-Data")
+            .join("claude_pzs8sxrjxfjjc")
+            .join(HISTORY);
+        // Copying its data out, the app keeps each file's time.
+        let at = SystemTime::now() - Duration::from_secs(60);
+        for file in [&package, &moved] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, br#"{"version":2,"samples":[]}"#).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(file)
+                .unwrap()
+                .set_modified(at)
+                .unwrap();
+        }
+        assert_eq!(history_in(&folders), Some(moved));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

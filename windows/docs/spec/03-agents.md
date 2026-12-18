@@ -109,7 +109,7 @@ The main service is `AgentUsageService` (`AU/AgentUsageService.swift`). It is a 
 | 3 | `~/.claude/sessions/<pid>.json` (sibling `sessions` of each `projects` root) | `%USERPROFILE%\.claude\sessions\<pid>.json` | ends turns of killed sessions |
 | 4 | `~/.claude.json` | `%USERPROFILE%\.claude.json` | plan name, organization UUID, `cachedUsageUtilization.fetchedAtMs` |
 | 5 | `~/.claude/settings.json` (`env` block only) | `%USERPROFILE%\.claude\settings.json` | env opt-outs and proxy passed to the CLI check |
-| 6 | `~/Library/Application Support/Claude/plan-usage-history.json` | **probably** `%APPDATA%\Claude\plan-usage-history.json` — **unverified**, the Windows Claude app may not write it at all | plan-limit percentages fallback |
+| 6 | `~/Library/Application Support/Claude/plan-usage-history.json` | `plan-usage-history.json` in the Claude app's data folder: `%APPDATA%\Claude`, a Store package's `LocalCache\Roaming\Claude`, or `%LOCALAPPDATA%\Claude-Data\<package>`; the newest one wins | plan-limit percentages fallback |
 
 Roots: `AU/AgentUsageStore.swift:475-481`. Each path is canonicalized with `realpath` so FSEvents paths match (`:485-489`).
 
@@ -190,7 +190,7 @@ This file (≤ 4 MiB) is written by the **Claude desktop app** while its menu-ba
   * A window whose computed reset ≤ now is dropped. A window with no reset and a sample ≥ 24 h old is dropped (`:88-89`).
 * "Fresh" means < 30 min old (`:17`). Older readings render at 60 % opacity on the card (`NAS:321-326`).
 
-**Windows:** the Claude desktop app's data dir on Windows is `%APPDATA%\Claude\`. **Whether the Windows app writes `plan-usage-history.json` is unverified.** It may depend on the tray icon, the equivalent of the macOS menu-bar icon. Treat this source as optional.
+**Windows:** the Claude desktop app's data dir on Windows is `%APPDATA%\Claude\` for a per-user install. A Store install keeps it in its package (`%LOCALAPPDATA%\Packages\<family>\LocalCache\Roaming\Claude`), or on Windows 10 21H2 and later may move it to `%LOCALAPPDATA%\Claude-Data\<family, lower-cased>`. The Windows app's code writes `plan-usage-history.json` in that folder (seen in Claude Desktop 19.28495.1 and 19.39161.1), but no file written by it has been seen live. Treat this source as optional.
 
 #### 2.1.4 Session registry (turn closing only, `AU/AgentUsageStore.swift:511-549`)
 * For each `sessions` folder next to a Claude log root, the app reads `<digits>.json` (each < 64 KiB) and uses `pid`, `sessionId` and `pidDomain`.
@@ -766,7 +766,7 @@ All English strings: `STR:191-288`, `CAStr:33-51`. They exist in 15 locales.
 | Claude user settings | `~/.claude/settings.json` | `%USERPROFILE%\.claude\settings.json` | high |
 | Claude OAuth creds (never read) | Keychain (item name is Claude Code's own, unverified) | `%USERPROFILE%\.claude\.credentials.json` | medium — verify; app must not read it |
 | Claude CLI binary | `~/.local/bin/claude` … | `%USERPROFILE%\.local\bin\claude.exe`, `%APPDATA%\npm\claude.cmd` | medium |
-| Claude app limits history | `~/Library/Application Support/Claude/plan-usage-history.json` | `%APPDATA%\Claude\plan-usage-history.json` | **low** |
+| Claude app limits history | `~/Library/Application Support/Claude/plan-usage-history.json` | `plan-usage-history.json` in `%APPDATA%\Claude`, `%LOCALAPPDATA%\Packages\<family>\LocalCache\Roaming\Claude` or `%LOCALAPPDATA%\Claude-Data\<family>` (§2.1.3) | medium (in the app's code, not seen live) |
 | Codex logs | `~/.codex/sessions`, `~/.codex/archived_sessions` | `%USERPROFILE%\.codex\…` or `%CODEX_HOME%\…` | high |
 | Codex auth (never read; only validated for profiles) | `~/.codex/auth.json` or Keychain | `%USERPROFILE%\.codex\auth.json` or Windows Credential Manager via keyring | medium |
 | Codex CLI | app bundle / `~/.local/bin/codex` | `%APPDATA%\npm\codex.cmd`, `codex.exe` on PATH | medium |
@@ -784,7 +784,7 @@ Path handling: project names are derived from `cwd`. On Windows `cwd` will look 
 1. **No credential handling by design.** The Mac reads neither Keychain nor auth files; the CLIs authenticate themselves. Keep this on Windows. Do **not** read `.credentials.json` or Credential Manager to call Anthropic or OpenAI APIs directly; it would also break with token refresh. The only auth-adjacent thing done is the metadata/ACL validation of a CODEX_HOME's `auth.json`.
 2. **`claude` headless control protocol on Windows** (`--input-format stream-json`, `control_request` `get_usage`, `skip_behaviors`). This is undocumented and verified only against Claude Code 2.1.30x on Mac. Verify that `claude.exe` answers it on Windows, that `.cmd` shims pass stdin/stdout cleanly, and that `cachedUsageUtilization.fetchedAtMs` is still written to `%USERPROFILE%\.claude.json`.
 3. **`codex app-server` methods** (`account/read`, `account/rateLimits/read`, `account/rateLimitResetCredit/consume`) are an internal protocol and may change. Verify on the Windows Codex CLI. The redeem action **spends a real resource**, so test it carefully. It is idempotency-key protected.
-4. **`plan-usage-history.json` on Windows is unverified.** The Windows Claude desktop app may not write it, or may write it elsewhere (`%APPDATA%\Claude`, `%LOCALAPPDATA%\AnthropicClaude`). If it is absent, Claude limits depend entirely on the CLI check.
+4. **`plan-usage-history.json` on Windows has not been seen live.** The Windows Claude desktop app's code (19.x) writes it in its data folder, which §2.1.3 lists; a file written by it still needs a look on a real install. If it is absent, Claude limits depend entirely on the CLI check.
 5. **Session registry `pidDomain`.** The Mac skips anything that is not `"darwin"`. Learn the Windows value before filtering, or the registry-based turn closing silently does nothing. PID reuse on Windows is frequent, so compare process start times.
 6. **File-change detection on Windows.** Appends by a process holding the file open may not raise `ReadDirectoryChangesW` events promptly, so keep the 2 s size/index poll. Opening logs without `FILE_SHARE_DELETE` can block Claude/Codex rotation or deletion.
 7. **OpenCode and Copilot data dirs on Windows** (`~/.local/share/opencode`, `~/.copilot`) are inferred from their XDG-style code paths and need checking on a real install. Both may also honour `XDG_*` / `COPILOT_HOME` overrides that the Mac build ignores.
