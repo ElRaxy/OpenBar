@@ -717,6 +717,11 @@ input:focus-visible {
   overflow-clip-margin: 2px;
 }
 
+/* Room for the music cover to grow past the page edge on hover. */
+.n-page:has(> .m-page) {
+  overflow-clip-margin: 6px;
+}
+
 .n-gallery {
   display: flex;
   gap: 0;
