@@ -1466,6 +1466,17 @@ def main():
           + declaration(switcher_service, "    private var selectedItemID:")
           + declaration(switcher_service, "    private func applySearchFilter(")
           + "}\n")
+    write("CommandBarReveal.swift", "import SwiftUI\n"
+          + "extension CommandBarRevealContract {\nstruct List: View {\n"
+          + "@ObservedObject var service: Service\nlet text = FeatureStrings.commandBar(.enUS)\n"
+          + "static let listCeiling: CGFloat = 452\nstatic let rowHeight: CGFloat = 28\n"
+          + "static func examples(_ text: CommandBarFeatureStrings) -> [String] { [] }\n"
+          + "func row(_ entry: Entry, index: Int) -> some View { Color.clear.frame(height: Self.rowHeight) }\n"
+          + "func sectionHeader(_ title: String) -> some View { Color.clear.frame(height: Self.rowHeight) }\n"
+          + "var body: some View { resultsList }\n"
+          + declaration("Sources/Openbar/UI/CommandBar/CommandBarView.swift", "    private var resultsList:")
+            .replace("CommandBarView.examples", "Self.examples")
+          + "}\n}\n")
     service = "Sources/Openbar/Services/QuickTools/QuickLauncherService.swift"
     view = "Sources/Openbar/UI/QuickLauncher/QuickLauncherView.swift"
     panel_layout = (ROOT / "Sources/Openbar/UI/MenuPanel/PanelLayout.swift").read_text()
