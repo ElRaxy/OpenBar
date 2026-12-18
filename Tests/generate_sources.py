@@ -1477,6 +1477,14 @@ def main():
           + declaration("Sources/Openbar/UI/CommandBar/CommandBarView.swift", "    private var resultsList:")
             .replace("CommandBarView.examples", "Self.examples")
           + "}\n}\n")
+    write("SnippetLibraryReveal.swift", "import SwiftUI\n"
+          + "extension SnippetLibraryRevealContract {\nstruct List: View {\n@ObservedObject var library: Library\n"
+          + "static let rowHeight: CGFloat = 28\nstatic let headerHeight: CGFloat = 18 // With 2 pt bottom padding. Total: 22 or 28 pt.\n"
+          + "func row(_ snippet: Snippet) -> some View { Marker(id: snippet.id).frame(height: Self.rowHeight) }\n"
+          + "func folderHeader(_ name: String, topPadding: CGFloat) -> some View { Color.clear.frame(height: Self.headerHeight).padding(.top, topPadding) }\n"
+          + "var body: some View { list }\n"
+          + declaration("Sources/Openbar/UI/SnippetLibraryView.swift", "    private var list:")
+          + "}\n}\n")
     service = "Sources/Openbar/Services/QuickTools/QuickLauncherService.swift"
     view = "Sources/Openbar/UI/QuickLauncher/QuickLauncherView.swift"
     panel_layout = (ROOT / "Sources/Openbar/UI/MenuPanel/PanelLayout.swift").read_text()
