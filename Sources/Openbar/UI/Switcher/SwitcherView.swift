@@ -191,7 +191,7 @@ struct SwitcherView: View {
             }
             .onChange(of: switcher.selectedIndex) { _, newIndex in
                 guard switcher.windows.indices.contains(newIndex) else { return }
-                withAnimation(instantSelection ? nil : .easeOut(duration: 0.15)) {
+                withAnimation(ScrollReveal.animation(instantSelection ? nil : .easeOut(duration: 0.15))) {
                     proxy.scrollTo(switcher.windows[newIndex].id, anchor: nil)
                 }
             }
@@ -622,7 +622,7 @@ struct SwitcherView: View {
             proxy.scrollTo(id, anchor: nil)
             return
         }
-        withAnimation(.easeOut(duration: 0.15)) {
+        withAnimation(ScrollReveal.animation(.easeOut(duration: 0.15))) {
             proxy.scrollTo(id, anchor: nil)
         }
     }
@@ -669,7 +669,7 @@ struct SwitcherView: View {
             proxy.scrollTo(id, anchor: .center)
             return
         }
-        withAnimation(.easeOut(duration: 0.15)) {
+        withAnimation(ScrollReveal.animation(.easeOut(duration: 0.15))) {
             proxy.scrollTo(id, anchor: .center)
         }
     }

@@ -367,7 +367,7 @@ struct NotchRail<Item: Identifiable, Content: View>: View {
                 }
                 .onChange(of: targetColumn) { _, target in
                     guard let target else { return }
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                    withAnimation(ScrollReveal.animation(reduceMotion ? nil : .easeOut(duration: 0.16))) {
                         proxy.scrollTo(target, anchor: .center)
                     }
                 }
@@ -752,6 +752,15 @@ private final class NotchTranslucentView: NSVisualEffectView {
             context.fillPath()
             return true
         }
+    }
+}
+
+/// A reveal scroll animates only while a display can draw it. The animation
+/// advances on the display's refresh, so on a sleeping display it would stay
+/// where it started until the screen wakes; there it jumps to the target.
+enum ScrollReveal {
+    static func animation(_ animation: Animation?) -> Animation? {
+        CGDisplayIsAsleep(CGMainDisplayID()) != 0 ? nil : animation
     }
 }
 

@@ -589,6 +589,7 @@ def main():
           + "extension DockPreviewScrollTests {\n"
           + declaration("Sources/Openbar/UI/Switcher/DockPreviewPanelView.swift",
                         "private struct DockPreviewPanelContent:").replace("private struct", "struct", 1)
+          + declaration("Sources/Openbar/UI/Notch/NotchComponents.swift", "enum ScrollReveal")
           + "}\n")
     write("DockPreviewPosition.swift", "import CoreGraphics\nimport Foundation\n"
           + "extension DockPreviewPositionTests.Service {\n"
@@ -950,6 +951,7 @@ def main():
           + declaration("Sources/Openbar/UI/Notch/NotchCalendarView.swift", "private struct NotchCountdownChoice:")
               .replace("private struct", "struct", 1)
           + declaration("Sources/Openbar/UI/Notch/NotchComponents.swift", "struct NotchRail<")
+          + declaration("Sources/Openbar/UI/Notch/NotchComponents.swift", "enum ScrollReveal")
           + declaration("Sources/Openbar/UI/PlainTextEditor.swift", "struct PlainTextEditor:")
               .replace("        private func moveLine(", "        func moveLine(", 1)
           + declaration(scratchpad_view, "struct NotchScratchpadView:")
@@ -1456,6 +1458,7 @@ def main():
           + declaration(switcher, "    private var selectedWindow:")
           + declaration(switcher, "    private var selectedAppWindows:")
           + declaration(switcher, "    private func revealSelection(")
+          + declaration("Sources/Openbar/UI/Notch/NotchComponents.swift", "enum ScrollReveal")
           + "}\n}\nextension SwitcherScrollContract.Model {\n"
           + "func search(_ query: String) { searchQuery = query; applySearchFilter(preferredItemID: selectedItemID) }\n"
           + declaration(switcher_service, "    private var selectedItemID:")
