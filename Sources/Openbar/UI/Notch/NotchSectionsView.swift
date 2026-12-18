@@ -110,19 +110,22 @@ struct NotchSectionGallery: View {
     }
 
     /// One dot per resting position, the current one lit. Clicking a dot
-    /// rests the gallery there; the wheel and the arrow keys step rows.
+    /// rests the gallery there; the wheel and the arrow keys step rows. Each
+    /// dot takes clicks over 24 × 24 pt, so they stand 24 pt apart.
     @ViewBuilder private func indicator(positions: Int, current: Int) -> some View {
         if positions > 1 {
-            VStack(spacing: 5) {
+            let area = NotchHitArea(width: NotchLayout.sectionIndicatorWidth, height: NotchLayout.sectionIndicatorWidth)
+            VStack(spacing: 2 * area.vertical) {
                 ForEach(0..<positions, id: \.self) { position in
                     Button { showRow(position) } label: {
                         Circle()
                             .fill(.white.opacity(position == current ? 0.9 : contrast == .increased ? 0.5 : 0.28))
                             .frame(width: 6, height: 6)
-                            .frame(width: 12, height: 12)
-                            .contentShape(Rectangle())
+                            .frame(width: NotchLayout.sectionIndicatorWidth, height: NotchLayout.sectionIndicatorWidth)
+                            .notchHitMargin(area)
                     }
                     .buttonStyle(.plain)
+                    .notchHitMarginGivenBack(area)
                 }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: current)

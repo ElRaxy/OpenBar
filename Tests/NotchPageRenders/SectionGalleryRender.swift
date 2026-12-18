@@ -21,11 +21,18 @@ enum SectionGalleryRender {
     static func run() {
         render("selector", collapsed: true, highlighted: current)
         render("selector-abierta", collapsed: false, highlighted: .camera)
+        render("selector-paginas", collapsed: false, highlighted: .camera, sections: NotchModule.allCases,
+               island: NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982), safeAreaTop: 32,
+                                     cameraWidth: PageRender.cameraWidth, layout: .custom,
+                                     customWidth: Double(geometry.expandedWidth), customHeight: 260))
+        render("selector-sin-transparencia", collapsed: true, highlighted: current, opaque: true)
     }
 
-    private static func render(_ name: String, collapsed: Bool, highlighted: NotchModule) {
+    private static func render(_ name: String, collapsed: Bool, highlighted: NotchModule,
+                               sections: [NotchModule] = modules, opaque: Bool = false,
+                               island geometry: NotchGeometry = geometry) {
         let columns = geometry.sectionColumns
-        let cells = NotchSectionCell.cells(sections: modules, open: current, columns: columns,
+        let cells = NotchSectionCell.cells(sections: sections, open: current, columns: columns,
                                            collapsed: collapsed, searching: false)
         let visible = geometry.sectionRows(count: cells.count)
         let height = geometry.contentSize(for: geometry.sectionPickerSize(count: cells.count)).height
@@ -35,6 +42,7 @@ enum SectionGalleryRender {
         PageRender.expect(cells.last == (collapsed ? .more : .less), "\(name): ends with the fold button")
         guard let image = PageRender.render(name, height: height, page: {
             gallery(cells: cells, columns: columns, visible: visible, highlighted: highlighted)
+                .environment(\._accessibilityReduceTransparency, opaque)
         }) else { return }
         print("hecho \(name) alto_isla_pt=\(image.height / 2) alto_pagina_pt=\(Int(height)) columnas=\(columns) filas=\(visible)")
         let pixels = Pixels(image)
@@ -42,7 +50,8 @@ enum SectionGalleryRender {
         let step = (PageRender.contentWidth + gap) / CGFloat(columns)
         let pitch = NotchLayout.sectionPitch
         var discs: [NotchSectionCell] = [], rings: [NotchSectionCell] = [], coloured: [NotchSectionCell] = []
-        for (index, cell) in cells.enumerated() {
+        // Rows past the visible ones wait below, clipped.
+        for (index, cell) in cells.enumerated() where index / columns < visible {
             let x = NotchLayout.horizontalInset + (CGFloat(index % columns) + 0.5) * step - gap / 2
             let y = pageTop + CGFloat(index / columns) * pitch + NotchLayout.sectionIconSide / 2
             let band = CGRect(x: x - 8, y: y - 21, width: 16, height: 5)
@@ -72,8 +81,38 @@ enum SectionGalleryRender {
             }
         }
         PageRender.expect(discs == [.section(highlighted)], "\(name): only the highlighted circle is white: \(discs)")
-        PageRender.expect(rings == [.section(current)], "\(name): only the open page wears the ring: \(rings)")
+        let openShown = (cells.firstIndex(of: .section(current)) ?? .max) / columns < visible
+        PageRender.expect(rings == (openShown ? [.section(current)] : []),
+                          "\(name): only the open page wears the ring: \(rings)")
         PageRender.expect(coloured.isEmpty, "\(name): every circle is neutral: \(coloured)")
+        let rows = (cells.count + columns - 1) / columns
+        checkDots(pixels, name: name, positions: rows - visible + 1)
+        if opaque { checkDrawnGlass(pixels, name: name, step: step, gap: gap) }
+    }
+
+    /// The page dots stand 24 pt apart, so each takes clicks over 24 x 24 pt.
+    private static func checkDots(_ pixels: Pixels, name: String, positions: Int) {
+        let x = NotchLayout.horizontalInset + PageRender.contentWidth + 2 + NotchLayout.sectionIndicatorWidth / 2
+        var lit: [Int] = []
+        for position in 0..<4 {
+            let y = pageTop + NotchLayout.sectionIndicatorWidth / 2 + CGFloat(position) * NotchHitArea.minimum
+            if pixels.share(in: CGRect(x: x - 1, y: y - 1, width: 2, height: 2), { ($0.min() ?? 0) >= 60 }) > 0.5 {
+                lit.append(position)
+            }
+        }
+        print("hecho \(name) puntos=\(lit) posiciones=\(positions)")
+        PageRender.expect(lit == (positions > 1 ? Array(0..<positions) : []),
+                          "\(name): one dot per resting position, 24 pt apart: \(lit)")
+    }
+
+    /// With Reduce Transparency the circles are drawn glass, lighter at the top.
+    private static func checkDrawnGlass(_ pixels: Pixels, name: String, step: CGFloat, gap: CGFloat) {
+        let x = NotchLayout.horizontalInset + 1.5 * step - gap / 2
+        let y = pageTop + NotchLayout.sectionIconSide / 2
+        let top = pixels.level(in: CGRect(x: x - 4, y: y - 20, width: 8, height: 3))
+        let bottom = pixels.level(in: CGRect(x: x - 4, y: y + 17, width: 8, height: 3))
+        print("hecho \(name) vidrio_arriba=\(Int(top)) vidrio_abajo=\(Int(bottom))")
+        PageRender.expect(top - bottom >= 10, "\(name): Reduce Transparency draws the glass, light on top")
     }
 
     private static func checkPill(_ pixels: Pixels, module: NotchModule, center: CGFloat, top: CGFloat) {
@@ -143,5 +182,18 @@ private struct Pixels {
             }
         }
         return total == 0 ? 0 : Double(hits) / Double(total)
+    }
+
+    /// The mean of the darkest channel over `rect` (points).
+    func level(in rect: CGRect) -> Double {
+        var sum = 0, total = 0
+        for y in Int(rect.minY * 2)..<Int(rect.maxY * 2) {
+            for x in Int(rect.minX * 2)..<Int(rect.maxX * 2) where x >= 0 && y >= 0 && x < width && y < height {
+                let index = (y * width + x) * 4
+                sum += Int(min(bytes[index], bytes[index + 1], bytes[index + 2]))
+                total += 1
+            }
+        }
+        return total == 0 ? 0 : Double(sum) / Double(total)
     }
 }
