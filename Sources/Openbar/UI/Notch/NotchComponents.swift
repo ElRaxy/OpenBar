@@ -759,8 +759,9 @@ private final class NotchTranslucentView: NSVisualEffectView {
 /// advances on the display's refresh, so on a sleeping display it would stay
 /// where it started until the screen wakes; there it jumps to the target.
 enum ScrollReveal {
-    static func animation(_ animation: Animation?) -> Animation? {
-        CGDisplayIsAsleep(CGMainDisplayID()) != 0 ? nil : animation
+    static func animation(_ animation: Animation?,
+                          asleep: Bool = CGDisplayIsAsleep(CGMainDisplayID()) != 0) -> Animation? {
+        asleep ? nil : animation
     }
 }
 

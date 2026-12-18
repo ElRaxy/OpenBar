@@ -220,10 +220,22 @@ enum NotchCompactTests {
     static func descendants(_ view: NSView) -> [NSView] {
         [view] + view.subviews.flatMap(descendants)
     }
+    /// An awake display keeps every reveal's animation exactly; a sleeping one,
+    /// which never advances an animation, jumps to the target.
+    static func scrollReveal(_ suite: TestSuite) {
+        for reveal in [Animation.easeOut(duration: 0.16), .easeOut(duration: 0.15)] {
+            suite.expect(ScrollReveal.animation(reveal, asleep: false) == reveal,
+                         "an awake display keeps the reveal's animation as it was")
+            suite.expect(ScrollReveal.animation(reveal, asleep: true) == nil, "a sleeping display jumps to the target")
+        }
+        suite.expect(ScrollReveal.animation(nil, asleep: false) == nil, "Reduce Motion and instant selection stay unanimated")
+    }
+
     static func run(_ suite: TestSuite) {
         camera(suite)
         calendarRows(suite)
         rail(suite)
+        scrollReveal(suite)
         scratchpad(suite)
         readingLayout(suite)
         readingLevels(suite)
