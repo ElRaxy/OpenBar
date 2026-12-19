@@ -590,6 +590,7 @@
   "windows.system.powerUnavailable": "此电脑上的电源指标不可用",
   "windows.system.unnamedBluetooth": "蓝牙设备",
   "windows.timer.valueM": " %@米",
+  "windows.timer.seconds": "秒",
   "windows.tools.detail": "%@ · 预览不可用：%@",
   "windows.tools.showItem": "添加 %@",
   "windows.tools.noLanguage": "没有文本识别语言",

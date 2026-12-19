@@ -590,6 +590,7 @@
   "windows.system.powerUnavailable": "Метрики потужності недоступні на цьому ПК",
   "windows.system.unnamedBluetooth": "Пристрій Bluetooth",
   "windows.timer.valueM": " %@ хв",
+  "windows.timer.seconds": "Секунди",
   "windows.tools.detail": "%@ · Попередній перегляд недоступний: %@",
   "windows.tools.showItem": "Додати %@",
   "windows.tools.noLanguage": "Мова розпізнавання тексту відсутня",

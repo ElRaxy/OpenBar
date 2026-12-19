@@ -590,6 +590,7 @@
   "windows.system.powerUnavailable": "Metriky energie nie sú na tomto počítači k dispozícii",
   "windows.system.unnamedBluetooth": "Bluetooth zariadenie",
   "windows.timer.valueM": " %@m",
+  "windows.timer.seconds": "Sekundy",
   "windows.tools.detail": "%@ · Náhľad nie je k dispozícii: %@",
   "windows.tools.showItem": "Pridať %@",
   "windows.tools.noLanguage": "Nie je zvolený žiadny jazyk rozpoznávania textu",

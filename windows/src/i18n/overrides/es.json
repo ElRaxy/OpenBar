@@ -590,6 +590,7 @@
   "windows.system.powerUnavailable": "Métricas de energía no disponibles en este PC",
   "windows.system.unnamedBluetooth": "Dispositivo Bluetooth",
   "windows.timer.valueM": " %@m",
+  "windows.timer.seconds": "Segundos",
   "windows.tools.detail": "%@ · Vista previa no disponible: %@",
   "windows.tools.showItem": "Agregar %@",
   "windows.tools.noLanguage": "No hay lenguaje de reconocimiento de texto",

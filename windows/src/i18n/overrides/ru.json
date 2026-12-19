@@ -590,6 +590,7 @@
   "windows.system.powerUnavailable": "Метрики энергопотребления недоступны на этом ПК",
   "windows.system.unnamedBluetooth": "Bluetooth-устройство",
   "windows.timer.valueM": " %@м",
+  "windows.timer.seconds": "Секунды",
   "windows.tools.detail": "%@ · Предварительный просмотр недоступен: %@",
   "windows.tools.showItem": "Добавить %@",
   "windows.tools.noLanguage": "Нет языка для распознавания текста",

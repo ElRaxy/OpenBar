@@ -6883,6 +6883,12 @@
   },
   {
     "file": "src/timer/strings.ts",
+    "key": "windows.timer.seconds",
+    "english": "Seconds",
+    "source": null
+  },
+  {
+    "file": "src/timer/strings.ts",
     "key": "notchActivities.timer",
     "english": "Timer",
     "source": "notchActivities.timer"

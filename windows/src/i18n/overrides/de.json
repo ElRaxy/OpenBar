@@ -590,6 +590,7 @@
   "windows.system.powerUnavailable": "Leistungsmetriken auf diesem PC nicht verfügbar",
   "windows.system.unnamedBluetooth": "Bluetooth-Gerät",
   "windows.timer.valueM": " %@m",
+  "windows.timer.seconds": "Sekunden",
   "windows.tools.detail": "%@ · Vorschau nicht verfügbar: %@",
   "windows.tools.showItem": "%@ hinzufügen",
   "windows.tools.noLanguage": "Keine Texterkennungs-Sprache",

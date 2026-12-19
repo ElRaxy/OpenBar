@@ -592,6 +592,7 @@
   "windows.system.powerUnavailable": "Power metrics unavailable on this PC",
   "windows.system.unnamedBluetooth": "Bluetooth Device",
   "windows.timer.valueM": " %@m",
+  "windows.timer.seconds": "Seconds",
   "windows.tools.detail": "%@ · Preview unavailable: %@",
   "windows.tools.showItem": "Add %@",
   "windows.tools.noLanguage": "No text recognition language",

@@ -5067,6 +5067,7 @@ export type CatalogKey =
   | "windows.taskbar.waylandUnavailable"
   | "windows.taskbar.working"
   | "windows.timer.valueM"
+  | "windows.timer.seconds"
   | "windows.tools.colorCopied"
   | "windows.tools.darkMode"
   | "windows.tools.desktopCaption"

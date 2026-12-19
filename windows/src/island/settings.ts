@@ -133,6 +133,8 @@ export interface IslandSettings {
   timerMode: "timer" | "pomodoro" | "stopwatch";
   /** 1…180. */
   timerMinutes: number;
+  /** 0…59, added to the minutes. */
+  timerSeconds: number;
   timerSoundEnabled: boolean;
   /** Hides a running countdown from the closed island; a finished timer always shows. */
   hideTimerCountdown: boolean;
@@ -354,6 +356,7 @@ export const DEFAULT_SETTINGS: IslandSettings = {
   downloadFolders: [],
   timerMode: "timer",
   timerMinutes: 15,
+  timerSeconds: 0,
   timerSoundEnabled: true,
   hideTimerCountdown: false,
   pomodoroFocusMinutes: 25,

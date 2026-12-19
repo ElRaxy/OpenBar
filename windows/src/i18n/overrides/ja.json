@@ -590,6 +590,7 @@
   "windows.system.powerUnavailable": "このPCでは電力メトリックは利用できません",
   "windows.system.unnamedBluetooth": "Bluetoothデバイス",
   "windows.timer.valueM": " %@分",
+  "windows.timer.seconds": "秒",
   "windows.tools.detail": "%@ · プレビュー利用不可：%@",
   "windows.tools.showItem": "%@を追加",
   "windows.tools.noLanguage": "文字認識の言語がありません",

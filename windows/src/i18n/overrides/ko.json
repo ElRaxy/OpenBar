@@ -590,6 +590,7 @@
   "windows.system.powerUnavailable": "이 PC에서는 전원 지표를 사용할 수 없습니다",
   "windows.system.unnamedBluetooth": "블루투스 장치",
   "windows.timer.valueM": " %@m",
+  "windows.timer.seconds": "초",
   "windows.tools.detail": "%@ · 미리보기 사용 불가: %@",
   "windows.tools.showItem": "%@ 추가",
   "windows.tools.noLanguage": "텍스트 인식 언어 없음",

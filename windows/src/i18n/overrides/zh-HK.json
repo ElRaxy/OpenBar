@@ -590,6 +590,7 @@
   "windows.system.powerUnavailable": "此電腦無法提供電源指標",
   "windows.system.unnamedBluetooth": "藍牙裝置",
   "windows.timer.valueM": " %@ 分鐘",
+  "windows.timer.seconds": "秒",
   "windows.tools.detail": "%@ · 預覽不可用：%@",
   "windows.tools.showItem": "新增 %@",
   "windows.tools.noLanguage": "沒有文字識別語言",

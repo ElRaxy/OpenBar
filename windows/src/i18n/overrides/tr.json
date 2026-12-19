@@ -590,6 +590,7 @@
   "windows.system.powerUnavailable": "Bu bilgisayarda güç ölçümleri kullanılamıyor",
   "windows.system.unnamedBluetooth": "Bluetooth Cihazı",
   "windows.timer.valueM": " %@m",
+  "windows.timer.seconds": "Saniye",
   "windows.tools.detail": "%@ · Önizleme kullanılamıyor: %@",
   "windows.tools.showItem": "%@ ekle",
   "windows.tools.noLanguage": "Metin tanıma dili yok",
