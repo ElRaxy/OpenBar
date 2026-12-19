@@ -2381,6 +2381,17 @@ struct Panel: View {
     write("SettingsDirectoryItem.swift", "import Foundation\nextension SettingsSearchLandingTests {\n"
           + declaration("Sources/Openbar/UI/Settings/SettingsDirectory.swift", "struct SettingsDirectoryItem:")
           + "}\n")
+    settings_view = "Sources/Openbar/UI/Settings/SettingsView.swift"
+    write("SettingsReveal.swift", "import AppKit\nimport CoreGraphics\nimport SwiftUI\n"
+          + declaration("Sources/Openbar/UI/Notch/NotchComponents.swift", "enum ScrollReveal")
+          + "extension SettingsRevealTests.Sidebar {\n"
+          + declaration(settings_view, "    private struct SearchResultsSnapshot:", scope="struct SettingsView:")
+              .replace("private struct", "struct", 1)
+          + declaration(settings_view, "    private func sidebarList(", scope="struct SettingsView:")
+              .replace("    private func", "    @ViewBuilder func", 1)
+          + declaration(settings_view, "    private var selectedSidebarItem:", scope="struct SettingsView:")
+          + declaration(settings_view, "    private func scrollSidebarToSelection(", scope="struct SettingsView:")
+          + "}\n")
     hud = "Sources/Openbar/UI/QuitProtection/QuitProtectionHUD.swift"
     checks = "Tests/Fixtures/QuitProtectionHUDChecks.swift"
     write("QuitProtectionHUDBodies.swift",

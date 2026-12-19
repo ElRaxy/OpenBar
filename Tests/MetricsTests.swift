@@ -294,6 +294,7 @@ struct MetricsTests {
                 SettingsFeatureTests.run(suite)
                 SettingsWindowTests.run { suite.expect($0, $1) }
                 SettingsSearchLandingTests.run(suite)
+                MainActor.assumeIsolated { SettingsRevealTests.run(suite) }
                 BrandButtonLabelContract.run(suite)
                 NotchSettingsChoiceTests.run(suite)
                 MonitorTokenTests.run(suite)

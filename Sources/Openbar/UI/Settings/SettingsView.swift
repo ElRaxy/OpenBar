@@ -282,7 +282,7 @@ struct SettingsView: View {
                 if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                     proxy.scrollTo(id)
                 } else {
-                    withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(id) }
+                    withAnimation(ScrollReveal.animation(.easeInOut(duration: 0.2))) { proxy.scrollTo(id) }
                 }
             }
             .onChange(of: hasSearchQuery) { _, searching in

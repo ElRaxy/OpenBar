@@ -619,6 +619,7 @@ if (( TEST )); then
         Sources/Openbar/UI/Settings/SettingsSearchSupport.swift
         Sources/Openbar/UI/Settings/SettingsSidebarSupport.swift
         Sources/Openbar/UI/Settings/FeatureVisibilitySupport.swift
+        Sources/Openbar/UI/Settings/SettingsSectionFocus.swift
         Sources/Openbar/UI/Onboarding/WhatsNewSupport.swift
         Sources/Openbar/UI/Settings/SettingsWindow.swift
         Sources/Openbar/Core/SettingsNavigationStrings.swift

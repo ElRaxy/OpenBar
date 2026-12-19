@@ -141,7 +141,7 @@ private struct SettingsSectionFocusModifier: ViewModifier {
             proxy.scrollTo(anchor, anchor: point)
             focusedAnchor = anchor
         } else {
-            withAnimation(.easeInOut(duration: 0.3)) {
+            withAnimation(ScrollReveal.animation(.easeInOut(duration: 0.3))) {
                 proxy.scrollTo(anchor, anchor: point)
                 focusedAnchor = anchor
             }
