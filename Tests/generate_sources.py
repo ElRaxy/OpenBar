@@ -1471,7 +1471,7 @@ def main():
           + "@ObservedObject var service: Service\nlet text = FeatureStrings.commandBar(.enUS)\n"
           + "static let listCeiling: CGFloat = 452\nstatic let rowHeight: CGFloat = 28\n"
           + "static func examples(_ text: CommandBarFeatureStrings) -> [String] { [] }\n"
-          + "func row(_ entry: Entry, index: Int) -> some View { Color.clear.frame(height: Self.rowHeight) }\n"
+          + "func row(_ entry: Entry, index: Int) -> some View { SnippetLibraryRevealContract.Marker(id: entry.id).frame(height: Self.rowHeight) }\n"
           + "func sectionHeader(_ title: String) -> some View { Color.clear.frame(height: Self.rowHeight) }\n"
           + "var body: some View { resultsList }\n"
           + declaration("Sources/Openbar/UI/CommandBar/CommandBarView.swift", "    private var resultsList:")

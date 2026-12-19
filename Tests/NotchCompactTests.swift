@@ -229,6 +229,13 @@ enum NotchCompactTests {
             suite.expect(ScrollReveal.animation(reveal, asleep: true) == nil, "a sleeping display jumps to the target")
         }
         suite.expect(ScrollReveal.animation(nil, asleep: false) == nil, "Reduce Motion and instant selection stay unanimated")
+        // The default reads the displays as they are now: asleep drops the animation, awake keeps it.
+        let reveal = Animation.easeOut(duration: 0.15)
+        let mainAsleep = CGDisplayIsAsleep(CGMainDisplayID()) != 0
+        print("hecho scroll_reveal pantallas_dormidas=\(ScrollReveal.everyDisplayAsleep) principal_dormida=\(mainAsleep)")
+        suite.expect(ScrollReveal.animation(reveal) == (ScrollReveal.everyDisplayAsleep ? nil : reveal),
+                     "the default follows whether every display sleeps")
+        if !mainAsleep { suite.expect(!ScrollReveal.everyDisplayAsleep, "an awake main display keeps reveals animated") }
     }
 
     static func run(_ suite: TestSuite) {

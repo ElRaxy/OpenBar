@@ -758,10 +758,18 @@ private final class NotchTranslucentView: NSVisualEffectView {
 /// A reveal scroll animates only while a display can draw it. The animation
 /// advances on the display's refresh, so on a sleeping display it would stay
 /// where it started until the screen wakes; there it jumps to the target.
+/// Only when every connected display sleeps: one still drawing runs it.
 enum ScrollReveal {
-    static func animation(_ animation: Animation?,
-                          asleep: Bool = CGDisplayIsAsleep(CGMainDisplayID()) != 0) -> Animation? {
+    static func animation(_ animation: Animation?, asleep: Bool = everyDisplayAsleep) -> Animation? {
         asleep ? nil : animation
+    }
+
+    static var everyDisplayAsleep: Bool {
+        var count: UInt32 = 0
+        guard CGGetOnlineDisplayList(0, nil, &count) == .success, count > 0 else { return false }
+        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard CGGetOnlineDisplayList(count, &displays, &count) == .success else { return false }
+        return displays.prefix(Int(count)).allSatisfy { CGDisplayIsAsleep($0) != 0 }
     }
 }
 

@@ -68,7 +68,11 @@ enum ClipboardQuickRevealContract {
                       let frame = SnippetLibraryRevealContract.frame(of: entry.id.uuidString, in: scroll) else { return (nil, false) }
                 let clip = scroll.contentView
                 let rect = clip.convert(frame, from: scroll)
-                return (rect, !rect.isEmpty && clip.bounds.insetBy(dx: -0.5, dy: -0.5).contains(rect))
+                // The list has to overflow its viewport, or every entry would be in view without a scroll.
+                let document = scroll.documentView?.bounds.size ?? .zero
+                let overflows = layout == .list ? document.height > clip.bounds.height + 1
+                    : document.width > clip.bounds.width + 1
+                return (rect, overflows && !rect.isEmpty && clip.bounds.insetBy(dx: -0.5, dy: -0.5).contains(rect))
             }
             func expectVisible(_ entry: ClipboardHistoryEntry, after action: String) {
                 settle { inspect(entry).visible }

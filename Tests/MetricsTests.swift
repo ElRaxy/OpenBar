@@ -364,6 +364,8 @@ struct MetricsTests {
             }),
             ("spaces-order", { SpacesOrderTests.run(suite) }),
             ("switcher", {
+                // Which path the scroll reveals take: animated, or straight to the target while displays sleep.
+                print("hecho switcher pantallas_dormidas=\(SwitcherScrollContract.ScrollReveal.everyDisplayAsleep ? 1 : 0)")
                 SwitcherScrollContract.run(suite)
                 CommandBarRevealContract.run(suite)
                 SnippetLibraryRevealContract.run(suite)

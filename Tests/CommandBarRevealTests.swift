@@ -56,15 +56,18 @@ enum CommandBarRevealContract {
         settle { !clipBounds().isEmpty }
         for index in [59, 0, 30] {
             service.selectedIndex = index
-            let top = 8 + CGFloat(index) * (List.rowHeight + 1)
-            let bottom = top + List.rowHeight
-            func fits(_ clip: CGRect) -> Bool {
-                abs(clip.height - 452) <= 0.5 && top >= clip.minY - 0.5 && bottom <= clip.maxY + 0.5
+            // Where the row really is, read from a marker under it.
+            func row() -> CGRect? {
+                guard let scroll = SwitcherScrollContract.scrollView(in: hosting) else { return nil }
+                return SnippetLibraryRevealContract.frame(of: service.rows[index].id, in: scroll)
             }
-            settle { fits(clipBounds()) }
-            let clip = clipBounds()
-            suite.expect(fits(clip) && !window.isVisible,
-                         "Command bar row \(index) at \(top)...\(bottom) must fit the hidden 452 pt clip \(clip.minY)...\(clip.maxY)")
+            func fits() -> Bool {
+                guard let scroll = SwitcherScrollContract.scrollView(in: hosting), let row = row() else { return false }
+                return abs(scroll.bounds.height - 452) <= 0.5 && row.minY >= -0.5 && row.maxY <= scroll.bounds.height + 0.5
+            }
+            settle { fits() }
+            suite.expect(fits() && !window.isVisible,
+                         "Command bar row \(index) at \(row().map { "\($0.minY)...\($0.maxY)" } ?? "not drawn") must sit in the hidden 452 pt list")
         }
     }
 }
