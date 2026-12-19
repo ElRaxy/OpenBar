@@ -223,6 +223,7 @@ export interface IslandSettings {
   agentsCodex: boolean;
   agentsOpenCode: boolean;
   agentsCopilot: boolean;
+  agentsGrok: boolean;
   /** The cards' order; cards it leaves out follow in their default order. */
   agentsCardOrder: AgentCard[];
   agentsHiddenCards: AgentCard[];
@@ -409,6 +410,7 @@ export const DEFAULT_SETTINGS: IslandSettings = {
   agentsCodex: true,
   agentsOpenCode: true,
   agentsCopilot: true,
+  agentsGrok: true,
   agentsCardOrder: [],
   agentsHiddenCards: [],
   agentsPeriod: "today",

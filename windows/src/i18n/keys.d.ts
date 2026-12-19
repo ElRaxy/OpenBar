@@ -1196,6 +1196,7 @@ export type CatalogKey =
   | "notchAgents.used"
   | "notchAgents.usedFormat"
   | "notchAgents.valueNote"
+  | "notchAgents.grokWaitingForLimits"
   | "notchAgents.waitingForLimits"
   | "notchAgents.week"
   | "notchAgents.weekly"
