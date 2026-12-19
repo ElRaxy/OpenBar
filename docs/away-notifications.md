@@ -204,7 +204,7 @@ with the agent:
   it, or it stayed the same four seconds.
 - What it does on the way comes between its words, a line a tool, marked as
   the island marks it: `◌` while it runs, `✓` done, `✗` failed, then the
-  tool and what it works on (`✓ Bash npm test`, `◌ Edit src/login.ts`).
+  tool and what it works on (`✓ Bash npm test`, `◌ Edit login.ts`).
   The lines between two of its replies share one quiet message, ten lines
   at most, then a new one. It goes three seconds after its first tool
   started and is then edited as the tools go, at most every three seconds,
