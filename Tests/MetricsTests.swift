@@ -374,6 +374,9 @@ struct MetricsTests {
                 MainActor.assumeIsolated { LyricsFollowContract.run(suite) }
                 MainActor.assumeIsolated { PanelClipboardFollowContract.run(suite) }
                 MainActor.assumeIsolated { SessionTimelineContract.run(suite) }
+                MainActor.assumeIsolated { HomebrewSettingsRevealContract.run(suite) }
+                MainActor.assumeIsolated { PanelHomebrewRevealContract.run(suite) }
+                MainActor.assumeIsolated { BackgroundLogsRevealContract.run(suite) }
                 SwitcherActivationTests.run(suite)
                 WindowServerCaptureContract.run(suite)
             }),

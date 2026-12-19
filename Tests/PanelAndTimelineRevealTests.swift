@@ -47,16 +47,17 @@ enum SessionTimelineContract {
 }
 
 @MainActor
-private struct RevealViewport {
+struct RevealViewport {
     let suite: TestSuite
     let hosting: NSView
     let window: NSWindow
-    let size: CGSize
-    let extent: KeyPath<CGSize, CGFloat>
+    let extent: KeyPath<CGSize, CGFloat>?
+    let expectedExtent: CGFloat?
     var scroll: NSScrollView? { SwitcherScrollContract.scrollView(in: hosting) }
 
     static func run<Content: View>(_ suite: TestSuite, _ content: Content, size: CGSize,
-                                   extent: KeyPath<CGSize, CGFloat>, test: (Self) -> Void) {
+                                   extent: KeyPath<CGSize, CGFloat>? = nil, viewportExtent: CGFloat? = nil,
+                                   test: (Self) -> Void) {
         _ = NSApplication.shared
         let previousPolicy = NSApp.activationPolicy()
         NSApp.setActivationPolicy(.prohibited)
@@ -69,7 +70,8 @@ private struct RevealViewport {
         window.contentView = hosting
         defer { window.close() }
 
-        test(Self(suite: suite, hosting: hosting, window: window, size: size, extent: extent))
+        let expectedExtent = viewportExtent ?? extent.map { size[keyPath: $0] }
+        test(Self(suite: suite, hosting: hosting, window: window, extent: extent, expectedExtent: expectedExtent))
     }
 
     private func settle(until condition: () -> Bool) {
@@ -88,8 +90,10 @@ private struct RevealViewport {
         guard let scroll, let frame = SnippetLibraryRevealContract.frame(of: id, in: scroll) else { return (nil, false) }
         let clip = scroll.contentView
         let rect = clip.convert(frame, from: scroll)
-        return (rect, !rect.isEmpty && abs(clip.bounds.size[keyPath: extent] - size[keyPath: extent]) <= 0.5
-                && clip.bounds.insetBy(dx: -0.5, dy: -0.5).contains(rect))
+        if let extent, let expectedExtent, abs(clip.bounds.size[keyPath: extent] - expectedExtent) > 0.5 {
+            return (rect, false)
+        }
+        return (rect, !rect.isEmpty && clip.bounds.insetBy(dx: -0.5, dy: -0.5).contains(rect))
     }
 
     func expectVisible(_ id: String) {
@@ -100,19 +104,23 @@ private struct RevealViewport {
     }
 
     func moveAway(from target: String, showing edge: String, toBottom: Bool = false) {
-        settle { scroll != nil }
-        if let scroll {
+        func moveToEdge() {
+            guard let scroll else { return }
             let clip = scroll.contentView
             let y = toBottom ? clip.documentRect.maxY - clip.bounds.height : 0
             clip.scroll(to: CGPoint(x: 0, y: y))
             scroll.reflectScrolledClipView(clip)
         }
         func movedAway() -> Bool {
-            guard inspect(edge).visible, let scroll else { return false }
+            guard !window.isVisible, inspect(edge).visible, let scroll else { return false }
             guard let frame = inspect(target).frame else { return true }
             return !scroll.contentView.bounds.intersects(frame)
         }
-        settle(until: movedAway)
+        settle {
+            if movedAway() { return true }
+            moveToEdge()
+            return false
+        }
         suite.expect(movedAway(), "\(edge) must be visible with \(target) outside the viewport before following")
     }
 }

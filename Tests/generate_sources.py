@@ -1620,6 +1620,59 @@ struct Timeline: View {
 """
           + declaration("Sources/Openbar/UI/Notch/NotchClaudeSessionDetailView.swift", "    private var timeline:")
           + "}\n}\n")
+    def homebrew_list(path, prefix):
+        top_id = next(line for line in (ROOT / path).read_text().splitlines(keepends=True)
+                      if line.startswith("    private static let packageListTopID ="))
+        return (top_id.replace("private static", "static", 1) + declaration(path, prefix)
+                .replace("Color.clear", "Marker(id: Self.packageListTopID)", 1)
+                .replace(".frame(height: 0)", ".frame(width: 1, height: 1)", 1))
+
+    panel_homebrew = "Sources/Openbar/UI/MenuPanel/PanelHomebrewView.swift"
+    background_logs = "Sources/Openbar/UI/Notch/NotchClaudeBackgroundViews.swift"
+    write("HomebrewAndBackgroundReveal.swift", """import Combine
+import SwiftUI
+
+private typealias Marker = SnippetLibraryRevealContract.Marker
+
+private extension View { func panelCard() -> some View { self } }
+
+private func row(_ package: HomebrewPackage) -> some View {
+    Marker(id: package.id).frame(width: 180, height: 24)
+}
+
+extension HomebrewRevealFixture {
+struct Settings: View {
+    @ObservedObject var homebrew: Manager
+    var searchResultsSection: some View { EmptyView() }
+    var installedPackagesSection: some View {
+        VStack(spacing: 4) { ForEach(homebrew.packages) { package in row(package) } }
+    }
+    var body: some View { packageList }
+"""
+          + homebrew_list("Sources/Openbar/UI/Settings/HomebrewSettings.swift", "    private var packageList:")
+          + """}
+struct Panel: View {
+    @ObservedObject var homebrew: Manager
+    let l10n = L10n.shared
+    private let mode = PanelHomebrewMode.search
+    var body: some View { packageList(homebrew.packages, emptyText: "", isLoading: false) }
+"""
+          + homebrew_list(panel_homebrew, "    private func packageList(")
+          + declaration(panel_homebrew, "    private func countBadge(")
+          + "}\n"
+          + declaration(panel_homebrew, "private enum PanelHomebrewMode:")
+          + "}\n"
+          + "extension BackgroundLogsRevealContract {\n"
+          + declaration(background_logs, "struct NotchClaudeBackgroundLogsView:")
+              .replace("@ObservedObject private var service = ClaudeSessionService.shared",
+                       "@ObservedObject var service: Service", 1)
+              .replace("private let timer = Timer.publish(every: 5, on: .main, in: .common).autoconnect()",
+                       "private var timer: PassthroughSubject<Void, Never> { service.timer }", 1)
+              .replace(".textSelection(.enabled)", '.textSelection(.enabled)\n'
+                       '                                .background(alignment: .topLeading) { Marker(id: "start").frame(width: 1, height: 1) }', 1)
+              .replace('Color.clear.frame(height: 1).id("end")', 'Color.clear.frame(height: 1).id("end")\n'
+                       '                        .background { if let logs, !logs.isEmpty { Marker(id: "end") } }', 1)
+          + "}\n")
     service = "Sources/Openbar/Services/QuickTools/QuickLauncherService.swift"
     view = "Sources/Openbar/UI/QuickLauncher/QuickLauncherView.swift"
     panel_layout = (ROOT / "Sources/Openbar/UI/MenuPanel/PanelLayout.swift").read_text()
