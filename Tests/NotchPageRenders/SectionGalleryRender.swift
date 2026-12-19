@@ -26,6 +26,7 @@ enum SectionGalleryRender {
                                      cameraWidth: PageRender.cameraWidth, layout: .custom,
                                      customWidth: Double(geometry.expandedWidth), customHeight: 260))
         render("selector-sin-transparencia", collapsed: true, highlighted: current, opaque: true)
+        dotClicks()
     }
 
     private static func render(_ name: String, collapsed: Bool, highlighted: NotchModule,
@@ -88,6 +89,41 @@ enum SectionGalleryRender {
         let rows = (cells.count + columns - 1) / columns
         checkDots(pixels, name: name, positions: rows - visible + 1)
         if opaque { checkDrawnGlass(pixels, name: name, step: step, gap: gap) }
+    }
+
+    /// Clicks on the real gallery: the second dot answers 11 pt out on every side.
+    static func dotClicks() {
+        final class Rows { var last: Int? }
+        let rows = Rows(), width = PageRender.contentWidth, inset = NotchLayout.horizontalInset
+        let cells = NotchSectionCell.cells(sections: NotchModule.allCases, open: current, columns: 7,
+                                           collapsed: false, searching: false)
+        let gallery = NotchSectionGallery(cells: cells, count: cells.count, columns: 7, visibleRows: 2, firstRow: 0,
+                                          current: current, highlighted: nil, language: language, highlight: { _ in },
+                                          activate: { _ in }, showRow: { rows.last = $0 }, scroll: { _ in },
+                                          animateEntrance: false)
+        let side = CGSize(width: width + 2 * inset, height: 2 * NotchLayout.sectionPitch + 40)
+        let host = HitAreaChecks.FirstClickHost(rootView: gallery.frame(width: width).padding(.horizontal, inset)
+            .frame(width: side.width, height: side.height, alignment: .top).background(Color.black))
+        host.frame = CGRect(origin: .zero, size: side)
+        let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -30_000, y: -30_000), size: side),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderBack(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        // The second dot's centre, in window points from the bottom left.
+        let dot = CGPoint(x: inset + width + 2 + NotchLayout.sectionIndicatorWidth / 2,
+                          y: side.height - (NotchLayout.sectionIndicatorWidth / 2 + NotchHitArea.minimum))
+        var missed: [String] = []
+        for (dx, dy) in [(0, 0), (11, 0), (-11, 0), (0, 11), (0, -11), (9, 9)] as [(CGFloat, CGFloat)] {
+            rows.last = nil
+            HitAreaChecks.click(window, at: CGPoint(x: dot.x + dx, y: dot.y + dy))
+            if rows.last != 1 { missed.append("\(Int(dx)),\(Int(dy))=\(rows.last.map(String.init) ?? "-")") }
+        }
+        window.orderOut(nil)
+        window.contentView = nil
+        print("hecho selector-puntos clics_fallidos=\(missed)")
+        PageRender.expect(missed.isEmpty, "gallery: the page dot takes clicks 11 pt out on every side: \(missed)")
     }
 
     /// The page dots stand 24 pt apart, so each takes clicks over 24 x 24 pt.
