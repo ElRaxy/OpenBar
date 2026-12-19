@@ -309,13 +309,13 @@ struct NotchClaudeSessionLargeView: View {
                 // A new message brings the conversation to its end.
                 .onChange(of: session.chat.last?.id) { _, id in
                     guard let id else { return }
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                    withAnimation(ScrollReveal.animation(reduceMotion ? nil : .easeOut(duration: 0.2))) {
                         proxy.scrollTo(session.phase.isWorking ? Self.thinkingRow : id, anchor: .bottom)
                     }
                 }
                 .onChange(of: session.phase.isWorking) { _, working in
                     guard working else { return }
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(Self.thinkingRow, anchor: .bottom) }
+                    withAnimation(ScrollReveal.animation(reduceMotion ? nil : .easeOut(duration: 0.2))) { proxy.scrollTo(Self.thinkingRow, anchor: .bottom) }
                 }
             }
         }

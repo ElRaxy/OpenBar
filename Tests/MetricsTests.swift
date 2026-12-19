@@ -368,6 +368,7 @@ struct MetricsTests {
                 CommandBarRevealContract.run(suite)
                 SnippetLibraryRevealContract.run(suite)
                 ClipboardQuickRevealContract.run(suite)
+                MainActor.assumeIsolated { SessionChatFollowContract.run(suite) }
                 SwitcherActivationTests.run(suite)
                 WindowServerCaptureContract.run(suite)
             }),

@@ -1514,6 +1514,50 @@ struct Panel: View {
           + declaration(clipboard_panel, "    private var topAnchor:")
           + declaration(clipboard_panel, "    private func scrollSelectedEntry")
           + "}\n}\n")
+    session_chat = "Sources/Openbar/UI/Notch/NotchClaudeSessionLargeView.swift"
+    session_chat_lines = (ROOT / session_chat).read_text().splitlines(keepends=True)
+    write("SessionChatFollow.swift", """import AppKit
+import SwiftUI
+
+private extension View {
+    func notchScrollEdgeFade() -> some View { self }
+}
+extension SessionChatFollowContract {
+struct Conversation: View {
+    @ObservedObject var session: Session
+    @State var previews = true
+    let size: CGFloat = 14
+    let reduceMotion = false
+    let text = FeatureStrings.notchClaudeSessions(.enUS)
+    var turnHandoff: some View { EmptyView() }
+    func bubble(_ message: Message, answer: Bool, onTheWay: Bool, handoff: Bool) -> some View {
+        Marker(id: message.id).frame(width: 300, height: 44)
+    }
+    var body: some View { conversation }
+"""
+          + next(line for line in session_chat_lines if line.startswith("    private static let thinkingRow ="))
+          + declaration(session_chat, "    @ViewBuilder private var conversation:")
+              .replace("    @ViewBuilder private var", "    @ViewBuilder\n    private var", 1)
+              .replace("Self.thinkingRow : id", "AnyHashable(Self.thinkingRow) : AnyHashable(id)", 1)
+          + """}
+struct NotchClaudeThinkingRow: View {
+    let session: Session
+    let size: CGFloat
+    var body: some View { Marker(id: "thinking").frame(width: 300, height: 44) }
+}
+enum NotchClaudeSessionsSupport {
+    static func answers(in chat: [Message]) -> (answers: Set<String>, onTheWay: Set<String>) { ([], []) }
+}
+struct ClaudeSessionService {
+    static let shared = ClaudeSessionService()
+    func syncWithPreferences() {}
+}
+typealias NotchButtonStyle = ScreenshotOCRControlTests.NotchButtonStyle
+"""
+          + declaration(session_chat, "struct NotchClaudeBottomHeld:")
+          + declaration("Sources/Openbar/UI/Notch/NotchComponents.swift", "enum NotchQuietText")
+          + declaration("Sources/Openbar/UI/Notch/NotchComponents.swift", "enum ScrollReveal")
+          + "}\n")
     service = "Sources/Openbar/Services/QuickTools/QuickLauncherService.swift"
     view = "Sources/Openbar/UI/QuickLauncher/QuickLauncherView.swift"
     panel_layout = (ROOT / "Sources/Openbar/UI/MenuPanel/PanelLayout.swift").read_text()
