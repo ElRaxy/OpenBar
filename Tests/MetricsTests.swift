@@ -370,6 +370,8 @@ struct MetricsTests {
                 ClipboardQuickRevealContract.run(suite)
                 MainActor.assumeIsolated { SessionChatFollowContract.run(suite) }
                 MainActor.assumeIsolated { LyricsFollowContract.run(suite) }
+                MainActor.assumeIsolated { PanelClipboardFollowContract.run(suite) }
+                MainActor.assumeIsolated { SessionTimelineContract.run(suite) }
                 SwitcherActivationTests.run(suite)
                 WindowServerCaptureContract.run(suite)
             }),

@@ -1585,6 +1585,41 @@ private struct SyncedLyrics: View {
           + "}\n"
           + declaration("Sources/Openbar/UI/Notch/NotchComponents.swift", "enum ScrollReveal")
           + "}\n")
+    write("PanelAndTimelineReveal.swift", """import CoreGraphics
+import SwiftUI
+
+extension PanelClipboardFollowContract {
+struct Panel: View {
+    @ObservedObject var history: History
+    var filteredEntries: [ClipboardHistoryEntry] { history.entries }
+    var copiedID: UUID? { history.copiedID }
+    var copyCount: Int { history.copyCount }
+    let text = FeatureStrings.clipboard(.enUS)
+    let reduceMotion = false
+    func emptyState(_ message: String) -> some View { Text(message) }
+    func entryRow(_ entry: ClipboardHistoryEntry) -> some View {
+        SnippetLibraryRevealContract.Marker(id: entry.id.uuidString).frame(width: 300, height: 44)
+    }
+    var body: some View { entriesList }
+"""
+          + declaration("Sources/Openbar/UI/MenuPanel/PanelClipboardView.swift", "    private var entriesList:")
+              .replace("    private var entriesList:", "    @ViewBuilder private var entriesList:", 1)
+          + "}\n"
+          + declaration("Sources/Openbar/UI/Notch/NotchComponents.swift", "enum ScrollReveal")
+          + """}
+
+extension SessionTimelineContract {
+struct Timeline: View {
+    @ObservedObject var session: Session
+    let text = FeatureStrings.notchClaudeSessions(.enUS)
+    func sectionTitle(_ title: String) -> some View { Text(title) }
+    func toolChip(_ tool: ClaudeToolUse) -> some View {
+        SnippetLibraryRevealContract.Marker(id: tool.id).frame(width: 64, height: 22)
+    }
+    var body: some View { timeline }
+"""
+          + declaration("Sources/Openbar/UI/Notch/NotchClaudeSessionDetailView.swift", "    private var timeline:")
+          + "}\n}\n")
     service = "Sources/Openbar/Services/QuickTools/QuickLauncherService.swift"
     view = "Sources/Openbar/UI/QuickLauncher/QuickLauncherView.swift"
     panel_layout = (ROOT / "Sources/Openbar/UI/MenuPanel/PanelLayout.swift").read_text()

@@ -147,7 +147,7 @@ struct PanelClipboardView: View {
                 // it and the tick stays in view.
                 .onChange(of: copyCount) { _, _ in
                     guard let id = copiedID else { return }
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { proxy.scrollTo(id) }
+                    withAnimation(ScrollReveal.animation(reduceMotion ? nil : .easeOut(duration: 0.15))) { proxy.scrollTo(id) }
                 }
             }
         }
