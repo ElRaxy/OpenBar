@@ -537,7 +537,7 @@ extension NotchClaudeSessionStrings {
         $0.scheduledAtResetFormat = "À la réinitialisation de la limite, %@"
         $0.scheduledMissedFormat = "Manquée à %@"
         $0.scheduledMissedHelp = "Openbar était fermé ou l’ordinateur en veille à cette heure-là."
-        $0.scheduledFailedFormat = "Pas démarrée : %@"
+        $0.scheduledFailedFormat = "Pas démarrée\u{00A0}: %@"
         $0.scheduledStarting = "Démarrage…"
         $0.scheduledNoPrompt = "Pas de premier prompt"
         $0.scheduledEdit = "Modifier"

@@ -1475,7 +1475,7 @@
   "windows.sessions.scheduledAtReset": "À la réinitialisation de la limite, %@",
   "windows.sessions.scheduledMissed": "Manquée à %@",
   "windows.sessions.scheduledMissedHelp": "Openbar était fermé ou l’ordinateur en veille à cette heure-là.",
-  "windows.sessions.scheduledFailed": "Pas démarrée : %@",
+  "windows.sessions.scheduledFailed": "Pas démarrée : %@",
   "windows.sessions.scheduledStarting": "Démarrage…",
   "windows.sessions.scheduledNoPrompt": "Pas de premier prompt",
   "windows.sessions.scheduledEdit": "Modifier",
