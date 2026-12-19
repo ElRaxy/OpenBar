@@ -206,7 +206,7 @@ enum ClaudeOrca {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
         guard connected == 0 else { return nil }
-        let sent = request.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+        let sent = request.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
         guard sent == request.count else { return nil }
         let deadline = Date().addingTimeInterval(timeout)
         var pending = Data()
