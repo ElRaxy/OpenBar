@@ -2701,6 +2701,1119 @@
       { "project": "żółw", "expect": "żółw.diff" }
     ]
   },
+  "steps": {
+    "about": "What a session does on the way, in its own thread (phone/steps.rs, PhoneSteps in PhoneApprovalsSupport.swift): a line a tool, as the island marks it, \"repeat\" repeating its summary. A run is what happens, in order: \"tools\" is the timeline as it stands (listed from \"since\", by \"until\"), \"turn\" the turn under way, \"words\" the agent's words written then (the steps by then listed, the open message closed), \"finish\" the turn's end, \"skip\" a moment nothing goes, \"sent\" a message's sending answered (\"message\" its number, none when it didn't go), \"above\" what goes before words about to go (all but the open message, which takes the steps after them), \"flush\" what the phone is owed then (\"due\": when what waits is due: a new message three seconds after its first step started, an edit of the open one three seconds after the last), \"idle\" whether anything may still change.",
+    "lines": [
+      {
+        "name": "running, with what it works on",
+        "tool": {
+          "id": "t",
+          "name": "Bash",
+          "started": 1,
+          "summary": "bun test src/auth"
+        },
+        "expect": "◌ Bash <code>bun test src/auth</code>"
+      },
+      {
+        "name": "done",
+        "tool": {
+          "id": "t",
+          "name": "Read",
+          "started": 1,
+          "summary": "src/login.ts",
+          "finished": 2
+        },
+        "expect": "✓ Read <code>src/login.ts</code>"
+      },
+      {
+        "name": "failed",
+        "tool": {
+          "id": "t",
+          "name": "Bash",
+          "started": 1,
+          "summary": "npm run lint",
+          "finished": 2,
+          "failed": true
+        },
+        "expect": "✗ Bash <code>npm run lint</code>"
+      },
+      {
+        "name": "Show previews off: the tool alone",
+        "tool": {
+          "id": "t",
+          "name": "Edit",
+          "started": 1,
+          "finished": 2
+        },
+        "expect": "✓ Edit"
+      },
+      {
+        "name": "nothing but white space is nothing",
+        "tool": {
+          "id": "t",
+          "name": "Bash",
+          "started": 1,
+          "summary": " \n\t ",
+          "finished": 2
+        },
+        "expect": "✓ Bash"
+      },
+      {
+        "name": "escaped, on one line",
+        "tool": {
+          "id": "t",
+          "name": "Bash",
+          "started": 1,
+          "summary": "echo <a> &&\n   ls  -la",
+          "finished": 2
+        },
+        "expect": "✓ Bash <code>echo &lt;a&gt; &amp;&amp; ls -la</code>"
+      },
+      {
+        "name": "a long command is cut",
+        "tool": {
+          "id": "t",
+          "name": "Bash",
+          "started": 1,
+          "summary": "x",
+          "finished": 2,
+          "repeat": 130
+        },
+        "expect": "✓ Bash <code>xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…</code>"
+      },
+      {
+        "name": "a long tool name is cut",
+        "tool": {
+          "id": "t",
+          "name": "mcp__github_enterprise__create_pull_request_review",
+          "started": 1,
+          "summary": "wrr/openbar",
+          "finished": 2
+        },
+        "expect": "✓ mcp__github_enterprise__create_pull_requ… <code>wrr/openbar</code>"
+      },
+      {
+        "name": "Codex's command",
+        "tool": {
+          "id": "t",
+          "name": "Command",
+          "started": 1,
+          "summary": "cargo test -p island"
+        },
+        "expect": "◌ Command <code>cargo test -p island</code>"
+      }
+    ],
+    "runs": [
+      {
+        "name": "steps between the agent's words, in order",
+        "events": [
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Read",
+                "started": 10,
+                "summary": "a.ts"
+              }
+            ]
+          },
+          {
+            "flush": 10,
+            "expect": [],
+            "due": 13
+          },
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Read",
+                "started": 10,
+                "summary": "a.ts",
+                "finished": 11
+              },
+              {
+                "id": "t2",
+                "name": "Bash",
+                "started": 12,
+                "summary": "npm test"
+              }
+            ]
+          },
+          {
+            "flush": 13,
+            "expect": [
+              {
+                "do": "send",
+                "serial": 1,
+                "text": "✓ Read <code>a.ts</code>\n◌ Bash <code>npm test</code>"
+              }
+            ]
+          },
+          {
+            "sent": 1,
+            "message": 501
+          },
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Read",
+                "started": 10,
+                "summary": "a.ts",
+                "finished": 11
+              },
+              {
+                "id": "t2",
+                "name": "Bash",
+                "started": 12,
+                "summary": "npm test",
+                "finished": 14
+              }
+            ]
+          },
+          {
+            "flush": 15,
+            "expect": [],
+            "due": 16
+          },
+          {
+            "flush": 16,
+            "expect": [
+              {
+                "do": "edit",
+                "message": 501,
+                "text": "✓ Read <code>a.ts</code>\n✓ Bash <code>npm test</code>"
+              }
+            ]
+          },
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Read",
+                "started": 10,
+                "summary": "a.ts",
+                "finished": 11
+              },
+              {
+                "id": "t2",
+                "name": "Bash",
+                "started": 12,
+                "summary": "npm test",
+                "finished": 14
+              },
+              {
+                "id": "t3",
+                "name": "Edit",
+                "started": 17,
+                "summary": "a.ts"
+              }
+            ]
+          },
+          {
+            "flush": 17,
+            "expect": [],
+            "due": 19
+          },
+          {
+            "words": 18
+          },
+          {
+            "above": 18,
+            "expect": [
+              {
+                "do": "edit",
+                "message": 501,
+                "text": "✓ Read <code>a.ts</code>\n✓ Bash <code>npm test</code>\n◌ Edit <code>a.ts</code>"
+              }
+            ]
+          },
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Read",
+                "started": 10,
+                "summary": "a.ts",
+                "finished": 11
+              },
+              {
+                "id": "t2",
+                "name": "Bash",
+                "started": 12,
+                "summary": "npm test",
+                "finished": 14
+              },
+              {
+                "id": "t3",
+                "name": "Edit",
+                "started": 17,
+                "summary": "a.ts",
+                "finished": 18
+              },
+              {
+                "id": "t4",
+                "name": "Bash",
+                "started": 19,
+                "summary": "ls"
+              }
+            ]
+          },
+          {
+            "flush": 19,
+            "expect": [
+              {
+                "do": "edit",
+                "message": 501,
+                "text": "✓ Read <code>a.ts</code>\n✓ Bash <code>npm test</code>\n✓ Edit <code>a.ts</code>"
+              }
+            ],
+            "due": 22
+          },
+          {
+            "flush": 22,
+            "expect": [
+              {
+                "do": "send",
+                "serial": 2,
+                "text": "◌ Bash <code>ls</code>"
+              }
+            ]
+          },
+          {
+            "sent": 2,
+            "message": 502
+          },
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Read",
+                "started": 10,
+                "summary": "a.ts",
+                "finished": 11
+              },
+              {
+                "id": "t2",
+                "name": "Bash",
+                "started": 12,
+                "summary": "npm test",
+                "finished": 14
+              },
+              {
+                "id": "t3",
+                "name": "Edit",
+                "started": 17,
+                "summary": "a.ts",
+                "finished": 18
+              },
+              {
+                "id": "t4",
+                "name": "Bash",
+                "started": 19,
+                "summary": "ls",
+                "finished": 23
+              }
+            ]
+          },
+          {
+            "finish": true
+          },
+          {
+            "flush": 23,
+            "expect": [
+              {
+                "do": "edit",
+                "message": 502,
+                "text": "✓ Bash <code>ls</code>"
+              }
+            ]
+          },
+          {
+            "idle": true
+          }
+        ]
+      },
+      {
+        "name": "words known late come above a step still waiting",
+        "events": [
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Bash",
+                "started": 10,
+                "summary": "ls"
+              }
+            ]
+          },
+          {
+            "flush": 10,
+            "expect": [],
+            "due": 13
+          },
+          {
+            "words": 9
+          },
+          {
+            "above": 12,
+            "expect": []
+          },
+          {
+            "flush": 12,
+            "expect": [],
+            "due": 13
+          },
+          {
+            "flush": 13,
+            "expect": [
+              {
+                "do": "send",
+                "serial": 2,
+                "text": "◌ Bash <code>ls</code>"
+              }
+            ]
+          },
+          {
+            "sent": 2,
+            "message": 551
+          },
+          {
+            "idle": false
+          }
+        ]
+      },
+      {
+        "name": "words known late, written before a step the phone shows already",
+        "events": [
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Bash",
+                "started": 10,
+                "summary": "npm test"
+              }
+            ]
+          },
+          {
+            "flush": 10,
+            "expect": [],
+            "due": 13
+          },
+          {
+            "flush": 13,
+            "expect": [
+              {
+                "do": "send",
+                "serial": 1,
+                "text": "◌ Bash <code>npm test</code>"
+              }
+            ]
+          },
+          {
+            "sent": 1,
+            "message": 601
+          },
+          {
+            "words": 9
+          },
+          {
+            "above": 14,
+            "expect": [
+              {
+                "do": "delete",
+                "message": 601
+              }
+            ]
+          },
+          {
+            "flush": 14,
+            "expect": [
+              {
+                "do": "send",
+                "serial": 2,
+                "text": "◌ Bash <code>npm test</code>"
+              }
+            ]
+          },
+          {
+            "sent": 2,
+            "message": 602
+          },
+          {
+            "finish": true
+          },
+          {
+            "flush": 15,
+            "expect": []
+          },
+          {
+            "idle": true
+          }
+        ]
+      },
+      {
+        "name": "a message emptied on its way goes once it's there",
+        "events": [
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Bash",
+                "started": 10,
+                "summary": "ls"
+              },
+              {
+                "id": "t2",
+                "name": "Read",
+                "started": 4,
+                "summary": "b.ts",
+                "finished": 5
+              }
+            ]
+          },
+          {
+            "flush": 10,
+            "expect": [
+              {
+                "do": "send",
+                "serial": 1,
+                "text": "✓ Read <code>b.ts</code>\n◌ Bash <code>ls</code>"
+              }
+            ]
+          },
+          {
+            "words": 6
+          },
+          {
+            "flush": 11,
+            "expect": [],
+            "due": 13
+          },
+          {
+            "sent": 1,
+            "message": 701
+          },
+          {
+            "flush": 12,
+            "expect": [
+              {
+                "do": "edit",
+                "message": 701,
+                "text": "✓ Read <code>b.ts</code>"
+              }
+            ],
+            "due": 13
+          },
+          {
+            "flush": 13,
+            "expect": [
+              {
+                "do": "send",
+                "serial": 2,
+                "text": "◌ Bash <code>ls</code>"
+              }
+            ]
+          },
+          {
+            "sent": 2,
+            "message": 702
+          },
+          {
+            "flush": 14,
+            "expect": []
+          },
+          {
+            "words": 3
+          },
+          {
+            "above": 15,
+            "expect": [
+              {
+                "do": "delete",
+                "message": 702
+              }
+            ]
+          },
+          {
+            "flush": 15,
+            "expect": [
+              {
+                "do": "send",
+                "serial": 3,
+                "text": "◌ Bash <code>ls</code>"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "ten steps a message",
+        "events": [
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Read",
+                "started": 1,
+                "summary": "f1",
+                "finished": 1
+              },
+              {
+                "id": "t2",
+                "name": "Read",
+                "started": 2,
+                "summary": "f2",
+                "finished": 2
+              },
+              {
+                "id": "t3",
+                "name": "Read",
+                "started": 3,
+                "summary": "f3",
+                "finished": 3
+              },
+              {
+                "id": "t4",
+                "name": "Read",
+                "started": 4,
+                "summary": "f4",
+                "finished": 4
+              },
+              {
+                "id": "t5",
+                "name": "Read",
+                "started": 5,
+                "summary": "f5",
+                "finished": 5
+              },
+              {
+                "id": "t6",
+                "name": "Read",
+                "started": 6,
+                "summary": "f6",
+                "finished": 6
+              },
+              {
+                "id": "t7",
+                "name": "Read",
+                "started": 7,
+                "summary": "f7",
+                "finished": 7
+              },
+              {
+                "id": "t8",
+                "name": "Read",
+                "started": 8,
+                "summary": "f8",
+                "finished": 8
+              },
+              {
+                "id": "t9",
+                "name": "Read",
+                "started": 9,
+                "summary": "f9",
+                "finished": 9
+              },
+              {
+                "id": "t10",
+                "name": "Read",
+                "started": 10,
+                "summary": "f10",
+                "finished": 10
+              },
+              {
+                "id": "t11",
+                "name": "Read",
+                "started": 11,
+                "summary": "f11",
+                "finished": 11
+              }
+            ]
+          },
+          {
+            "flush": 20,
+            "expect": [
+              {
+                "do": "send",
+                "serial": 1,
+                "text": "✓ Read <code>f1</code>\n✓ Read <code>f2</code>\n✓ Read <code>f3</code>\n✓ Read <code>f4</code>\n✓ Read <code>f5</code>\n✓ Read <code>f6</code>\n✓ Read <code>f7</code>\n✓ Read <code>f8</code>\n✓ Read <code>f9</code>\n✓ Read <code>f10</code>"
+              },
+              {
+                "do": "send",
+                "serial": 2,
+                "text": "✓ Read <code>f11</code>"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "the turn's end sends a waiting message at once",
+        "events": [
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Bash",
+                "started": 10,
+                "summary": "ls",
+                "finished": 11
+              }
+            ]
+          },
+          {
+            "flush": 11,
+            "expect": [],
+            "due": 13
+          },
+          {
+            "finish": true
+          },
+          {
+            "flush": 12,
+            "expect": [
+              {
+                "do": "send",
+                "serial": 1,
+                "text": "✓ Bash <code>ls</code>"
+              }
+            ]
+          },
+          {
+            "sent": 1,
+            "message": 1001
+          },
+          {
+            "idle": false
+          },
+          {
+            "flush": 13,
+            "expect": []
+          },
+          {
+            "idle": true
+          }
+        ]
+      },
+      {
+        "name": "a message that didn't go lets its steps go",
+        "events": [
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Bash",
+                "started": 10,
+                "summary": "ls"
+              }
+            ]
+          },
+          {
+            "flush": 10,
+            "expect": [],
+            "due": 13
+          },
+          {
+            "flush": 13,
+            "expect": [
+              {
+                "do": "send",
+                "serial": 1,
+                "text": "◌ Bash <code>ls</code>"
+              }
+            ]
+          },
+          {
+            "sent": 1
+          },
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Bash",
+                "started": 10,
+                "summary": "ls",
+                "finished": 11
+              },
+              {
+                "id": "t2",
+                "name": "Bash",
+                "started": 12,
+                "summary": "pwd"
+              }
+            ]
+          },
+          {
+            "flush": 14,
+            "expect": [],
+            "due": 15
+          },
+          {
+            "flush": 15,
+            "expect": [
+              {
+                "do": "send",
+                "serial": 2,
+                "text": "◌ Bash <code>pwd</code>"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "what ran while nothing was sent never comes",
+        "events": [
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Bash",
+                "started": 10,
+                "summary": "ls"
+              }
+            ]
+          },
+          {
+            "flush": 10,
+            "expect": [],
+            "due": 13
+          },
+          {
+            "flush": 13,
+            "expect": [
+              {
+                "do": "send",
+                "serial": 1,
+                "text": "◌ Bash <code>ls</code>"
+              }
+            ]
+          },
+          {
+            "sent": 1,
+            "message": 901
+          },
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Bash",
+                "started": 10,
+                "summary": "ls",
+                "finished": 11
+              },
+              {
+                "id": "t2",
+                "name": "Read",
+                "started": 12,
+                "summary": "a.ts"
+              }
+            ],
+            "until": 0
+          },
+          {
+            "skip": true
+          },
+          {
+            "flush": 14,
+            "expect": [
+              {
+                "do": "edit",
+                "message": 901,
+                "text": "✓ Bash <code>ls</code>"
+              }
+            ]
+          },
+          {
+            "idle": true
+          },
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Bash",
+                "started": 10,
+                "summary": "ls",
+                "finished": 11
+              },
+              {
+                "id": "t2",
+                "name": "Read",
+                "started": 12,
+                "summary": "a.ts",
+                "finished": 13
+              },
+              {
+                "id": "t3",
+                "name": "Edit",
+                "started": 15,
+                "summary": "a.ts"
+              }
+            ]
+          },
+          {
+            "flush": 16,
+            "expect": [],
+            "due": 18
+          },
+          {
+            "flush": 18,
+            "expect": [
+              {
+                "do": "send",
+                "serial": 2,
+                "text": "◌ Edit <code>a.ts</code>"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "once nothing may go, steps not shown yet never do",
+        "events": [
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Bash",
+                "started": 10,
+                "summary": "ls"
+              }
+            ]
+          },
+          {
+            "flush": 13,
+            "expect": [
+              {
+                "do": "send",
+                "serial": 1,
+                "text": "◌ Bash <code>ls</code>"
+              }
+            ]
+          },
+          {
+            "sent": 1,
+            "message": 901
+          },
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Bash",
+                "started": 10,
+                "summary": "ls",
+                "finished": 14
+              },
+              {
+                "id": "t2",
+                "name": "Bash",
+                "started": 14,
+                "summary": "cat .env"
+              }
+            ]
+          },
+          {
+            "flush": 15,
+            "expect": [],
+            "due": 16
+          },
+          {
+            "skip": true
+          },
+          {
+            "flush": 15,
+            "expect": [
+              {
+                "do": "edit",
+                "message": 901,
+                "text": "✓ Bash <code>ls</code>"
+              }
+            ]
+          },
+          {
+            "idle": true
+          },
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Bash",
+                "started": 10,
+                "summary": "ls",
+                "finished": 14
+              },
+              {
+                "id": "t2",
+                "name": "Bash",
+                "started": 14,
+                "summary": "cat .env",
+                "finished": 15
+              },
+              {
+                "id": "t3",
+                "name": "Read",
+                "started": 20,
+                "summary": "secrets.ts"
+              }
+            ]
+          },
+          {
+            "flush": 21,
+            "expect": [],
+            "due": 23
+          },
+          {
+            "skip": true
+          },
+          {
+            "flush": 23,
+            "expect": []
+          },
+          {
+            "idle": true
+          }
+        ]
+      },
+      {
+        "name": "nothing from before listening began",
+        "events": [
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Bash",
+                "started": 5,
+                "summary": "ls",
+                "finished": 6
+              },
+              {
+                "id": "t2",
+                "name": "Bash",
+                "started": 15,
+                "summary": "pwd"
+              }
+            ],
+            "since": 10
+          },
+          {
+            "flush": 15,
+            "expect": [],
+            "due": 18
+          },
+          {
+            "flush": 18,
+            "expect": [
+              {
+                "do": "send",
+                "serial": 1,
+                "text": "◌ Bash <code>pwd</code>"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a new turn leaves the last one's messages as they are",
+        "events": [
+          {
+            "turn": 100
+          },
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Bash",
+                "started": 101,
+                "summary": "ls"
+              }
+            ],
+            "since": 100
+          },
+          {
+            "flush": 101,
+            "expect": [],
+            "due": 104
+          },
+          {
+            "flush": 104,
+            "expect": [
+              {
+                "do": "send",
+                "serial": 1,
+                "text": "◌ Bash <code>ls</code>"
+              }
+            ]
+          },
+          {
+            "sent": 1,
+            "message": 801
+          },
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Bash",
+                "started": 101,
+                "summary": "ls",
+                "finished": 102
+              }
+            ],
+            "since": 100
+          },
+          {
+            "turn": 200
+          },
+          {
+            "flush": 201,
+            "expect": [
+              {
+                "do": "edit",
+                "message": 801,
+                "text": "✓ Bash <code>ls</code>"
+              }
+            ]
+          },
+          {
+            "idle": true
+          },
+          {
+            "tools": [
+              {
+                "id": "t1",
+                "name": "Bash",
+                "started": 101,
+                "summary": "ls",
+                "finished": 102
+              },
+              {
+                "id": "t2",
+                "name": "Read",
+                "started": 201,
+                "summary": "a.ts"
+              }
+            ],
+            "since": 200
+          },
+          {
+            "flush": 202,
+            "expect": [],
+            "due": 204
+          },
+          {
+            "flush": 204,
+            "expect": [
+              {
+                "do": "send",
+                "serial": 2,
+                "text": "◌ Read <code>a.ts</code>"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
   "botCommands": {
     "about": "What /help says and the commands Telegram and Discord list, the same on the Mac (PhoneMessages.help, .commands) and on Windows and Linux (messages::HELP, commands()).",
     "help": "While you’re away from the computer, your sessions write to you here, and ask when they need you. Tap a button to answer.\n\nTo write to a session, write in its thread, or reply to one of its messages. A photo or a voice note you send goes to the session too.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.\n/stop stops a session’s turn, in its thread.\n/model picks a session’s model and effort, in its thread or replying to it.\n/diff shows a session’s uncommitted changes, in its thread or replying to it.\n/mode switches a session between Default, Accept edits and Plan, in its thread or replying to it.\n/compact compacts a session’s conversation, in its thread or replying to it.\n/usage shows your plan limits.\n/resume brings back a session that ended.\n/screen sends a screenshot of the computer’s screen.",

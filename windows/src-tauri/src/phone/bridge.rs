@@ -29,6 +29,7 @@ use serde_json::{Value, json};
 use super::channel::Channel;
 use super::control::{self, RecentRow, UsageEntry};
 use super::messages::{self, Action, Button, Footer, Message, Outcome, Picked, Settings};
+use super::steps::{Steps, StepsAction};
 use super::voice;
 use crate::sessions::background::{NewSessionModel, RecentFolder};
 use crate::sessions::hook_message::Decision;
@@ -599,6 +600,13 @@ enum Job {
         pictures: Vec<Picture>,
         turn: Option<f64>,
     },
+    /// A message of what a session runs on the way, into its thread
+    /// (nowhere without one); its number goes back to its `Steps`.
+    Steps {
+        session: String,
+        serial: u64,
+        text: String,
+    },
     /// A session's thread and figure, made before anything goes there.
     Place {
         session: String,
@@ -848,6 +856,8 @@ struct State {
     not_picture_group: Option<String>,
     /// What each session wrote that went to its thread, by session.
     spoken: HashMap<String, Spoken>,
+    /// What each session runs on the way, in its thread, by session.
+    steps: HashMap<String, Steps>,
     /// The pictures each session's turn sent already, by session.
     pictured: HashMap<String, TurnPictures>,
     /// Sessions shown "typing…" in their threads, and when it was last said.
@@ -1489,6 +1499,13 @@ fn mirrors(state: &State, session: &Session) -> bool {
     types(state, session) && !state.settings.hide_code
 }
 
+/// A turn's end, as `ends` and `end_waits` keep it: one message a turn, as
+/// its end can still move a moment.
+fn end_key(session: &Session, ended: f64) -> String {
+    let turn = session.turn_started.unwrap_or(ended);
+    format!("{}\u{1}{turn}", session.id)
+}
+
 /// The words a session's turn ended on. The Stop hook tells them before
 /// the transcript is read, so the last text leads; its chat entry is named
 /// when the chat has caught up.
@@ -1659,6 +1676,7 @@ impl Bridge {
                 next_photo: 0,
                 not_picture_group: None,
                 spoken: HashMap::new(),
+                steps: HashMap::new(),
                 pictured: HashMap::new(),
                 typing: HashMap::new(),
                 placing: HashSet::new(),
@@ -2059,6 +2077,7 @@ impl Bridge {
         state.albums.clear();
         state.not_picture_group = None;
         state.spoken.clear();
+        state.steps.clear();
         state.pictured.clear();
         state.typing.clear();
         state.placing.clear();
@@ -4373,9 +4392,7 @@ impl Bridge {
             let Some((end, at)) = messages::terminal(session) else {
                 continue;
             };
-            // One message a turn: its end can still move a moment.
-            let turn = session.turn_started.unwrap_or(at);
-            let id = format!("{}\u{1}{turn}", session.id);
+            let id = end_key(session, at);
             let event = messages::Event::of_end(end);
             // Nor any that ended before listening began, listed only now.
             if state.ends_ready && away && !state.ends.contains(&id) && at >= state.ready_at {
@@ -4396,10 +4413,12 @@ impl Bridge {
                 state.end_waits.remove(&id);
                 // What it wrote on the way and didn't go yet is written now
                 // (it stopped working): it goes before the end.
+                // So do the steps around those words, all of them now, as
+                // they ended.
                 if mirrors(&state, session)
                     && let Some(spoken) = state.spoken.get(&session.id)
                 {
-                    let pending: Vec<(String, i64)> = session
+                    let pending: Vec<(String, i64, f64)> = session
                         .chat
                         .iter()
                         .filter(|m| {
@@ -4412,12 +4431,9 @@ impl Bridge {
                                     .as_ref()
                                     .is_none_or(|l| l.0 != m.text && l.1 != Some(m.id))
                         })
-                        .map(|m| (m.text.clone(), m.id))
+                        .map(|m| (m.text.clone(), m.id, m.at))
                         .collect();
-                    for (text, entry) in pending {
-                        let pictures = reply_pictures(session, &text);
-                        self.speak(&mut state, session, &text, Some(entry), pictures);
-                    }
+                    self.tell(&mut state, session, pending, now);
                 }
                 // Those words went already on their own (they stayed the same
                 // while it still worked).
@@ -4540,10 +4556,17 @@ impl Bridge {
             }
             let ready = away && mirrors(state, session) && state.spoken.contains_key(&session.id);
             if !ready {
-                // Not now, or first seen: what's there already never comes later.
+                // Not now, or first seen: what's there already never comes
+                // later, nor do the steps it ran meanwhile.
                 let spoken = state.spoken.entry(session.id.clone()).or_default();
                 spoken.last = newest;
                 spoken.watching = None;
+                state
+                    .steps
+                    .entry(session.id.clone())
+                    .or_default()
+                    .skip(&session.timeline);
+                self.flush_steps(state, &session.id, now);
                 continue;
             }
             let going = session.phase.is_active() || session.phase.is_waiting();
@@ -4574,9 +4597,12 @@ impl Bridge {
                 if !later && !going && messages::terminal(session).is_some() {
                     break;
                 }
-                // Written: another follows it, or the session stopped to
-                // wait on the person; else once it stayed the same a while.
-                let mut settled = later || !session.phase.is_working();
+                // Written: another follows it, a tool started after it, or
+                // the session stopped to wait on the person; else once it
+                // stayed the same a while.
+                let mut settled = later
+                    || !session.phase.is_working()
+                    || session.timeline.iter().any(|tool| tool.started > entry.at);
                 if !settled {
                     match &spoken.watching {
                         Some((id, text, since)) if *id == entry.id && *text == entry.text => {
@@ -4599,12 +4625,9 @@ impl Bridge {
                 }
                 spoken.last = entry.id;
                 spoken.watching = None;
-                said.push((entry.text.clone(), entry.id));
+                said.push((entry.text.clone(), entry.id, entry.at));
             }
-            for (text, entry) in said {
-                let pictures = reply_pictures(session, &text);
-                self.speak(state, session, &text, Some(entry), pictures);
-            }
+            self.tell(state, session, said, now);
         }
         for session in sessions {
             if let Some(spoken) = state.spoken.get_mut(&session.id) {
@@ -4622,12 +4645,105 @@ impl Bridge {
             };
             state.spoken.remove(&oldest);
         }
-        // A session's pictures go with its place.
+        // A session's pictures and steps go with its place.
         if state.pictured.len() > state.spoken.len() {
             state.pictured.retain(|id, _| state.spoken.contains_key(id));
         }
+        if state.steps.len() > state.spoken.len() {
+            let held = &mut *state;
+            held.steps.retain(|id, _| held.spoken.contains_key(id));
+        }
         if let Some(check) = check {
             resync_by(state, now + check.max(0.3) + 0.1);
+        }
+    }
+
+    /// What a session wrote on the way (`said`: each reply, its entry and
+    /// when it was written) and the steps it ran around it, into its thread
+    /// in the order they happened: the steps before each reply, the reply,
+    /// then the steps since. Once its turn ended they stay as they are.
+    fn tell(&self, state: &mut State, session: &Session, said: Vec<(String, i64, f64)>, now: f64) {
+        // Nothing from before listening began, an end that went, or this turn.
+        let since = [
+            Some(state.ready_at),
+            state.spoken.get(&session.id).and_then(|s| s.closed_at),
+            session.turn_started,
+        ]
+        .into_iter()
+        .flatten()
+        .fold(f64::NEG_INFINITY, f64::max);
+        state
+            .steps
+            .entry(session.id.clone())
+            .or_default()
+            .turn(session.turn_started);
+        for (text, entry, at) in said {
+            // The steps before the words, closed so they go now, above
+            // them; those after them wait to go below them.
+            if let Some(steps) = state.steps.get_mut(&session.id) {
+                steps.list(&session.timeline, since, Some(at));
+                steps.close(at);
+            }
+            self.flush_steps_of(state, &session.id, now, false);
+            let pictures = reply_pictures(session, &text);
+            self.speak(state, session, &text, Some(entry), pictures);
+        }
+        // An end that waits for words the transcript owes sends the last
+        // steps itself, once those words are there to go above them.
+        let end_waits = messages::terminal(session)
+            .is_some_and(|(_, ended)| state.end_waits.contains_key(&end_key(session, ended)));
+        if let Some(steps) = state.steps.get_mut(&session.id) {
+            steps.list(&session.timeline, since, None);
+            if !(session.phase.is_active() || session.phase.is_waiting()) && !end_waits {
+                steps.finish();
+            }
+        }
+        self.flush_steps(state, &session.id, now);
+    }
+
+    /// Sends, edits and deletes what a session's steps owe its thread, and
+    /// looks again when an edit waits.
+    fn flush_steps(&self, state: &mut State, session: &str, now: f64) {
+        self.flush_steps_of(state, session, now, true);
+    }
+
+    /// As `flush_steps`, or (`open_too` false) only what goes above words
+    /// about to go: the open message takes the steps after them.
+    fn flush_steps_of(&self, state: &mut State, session: &str, now: f64, open_too: bool) {
+        let Some(chat) = state.link.as_ref().map(|l| l.chat) else {
+            return;
+        };
+        let Some(steps) = state.steps.get_mut(session) else {
+            return;
+        };
+        let (actions, due) = if open_too {
+            steps.flush(now)
+        } else {
+            steps.flush_above(now)
+        };
+        for action in actions {
+            match action {
+                StepsAction::Send { serial, text } => self.enqueue(Job::Steps {
+                    session: session.to_owned(),
+                    serial,
+                    text,
+                }),
+                StepsAction::Edit { message, text } => {
+                    let mut body = message_body(chat, &text, json!([]));
+                    body["message_id"] = json!(message);
+                    self.enqueue(Job::Call {
+                        method: "editMessageText",
+                        body,
+                    });
+                }
+                StepsAction::Delete { message } => self.enqueue(Job::Call {
+                    method: "deleteMessage",
+                    body: json!({"chat_id": chat, "message_id": message}),
+                }),
+            }
+        }
+        if let Some(due) = due {
+            resync_by(state, due);
         }
     }
 
@@ -5843,6 +5959,36 @@ impl Bridge {
                 if !pictures.is_empty() {
                     self.send_pictures(transport, &session, &pictures, true, turn, true);
                 }
+            }
+            Job::Steps {
+                session,
+                serial,
+                text,
+            } => {
+                let Some(chat) = self.state.lock().unwrap().link.as_ref().map(|l| l.chat) else {
+                    return;
+                };
+                let sent = self.about(transport, &session, |thread| match thread {
+                    Some(thread) => {
+                        let mut body = message_body(chat, &text, json!([]));
+                        body["disable_notification"] = json!(true);
+                        call("sendMessage", &in_thread(body, Some(thread)))
+                    }
+                    // Without its thread the one chat stays for what needs the person.
+                    None => Ok(Value::Null),
+                });
+                let id = sent.ok().and_then(|sent| int(&sent["message_id"]));
+                let mut state = self.state.lock().unwrap();
+                if let Some(id) = id {
+                    remember(&mut state, id, session.clone());
+                }
+                let Some(steps) = state.steps.get_mut(&session) else {
+                    return;
+                };
+                steps.sent(serial, id);
+                // An edit owed meanwhile goes now, or once due.
+                let now = self.host.now();
+                self.flush_steps(&mut state, &session, now);
             }
             Job::Place { session } => {
                 let _ = self.place(transport, &session);
@@ -10889,6 +11035,275 @@ mod tests {
             );
             assert!(calls(&transport, "deleteMessage").is_empty());
         }
+    }
+
+    fn ran(
+        id: &str,
+        name: &str,
+        summary: &str,
+        host: &FakeHost,
+    ) -> crate::sessions::models::ToolUse {
+        crate::sessions::models::ToolUse::new(id, name, Some(summary.into()), host.now())
+    }
+
+    fn texts_from(transport: &FakeTransport, from: usize) -> Vec<String> {
+        sent_messages(transport)[from..]
+            .iter()
+            .map(|m| text(m).to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn what_a_session_runs_goes_to_its_thread_between_its_words() {
+        use crate::sessions::models::SessionPhase;
+        let (bridge, transport, host) = threaded(true);
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        let thread = bridge.state.lock().unwrap().topics["s1"].thread;
+        // It writes, then runs a tool: a tool after them says the words are
+        // written, so they go at once. The step waits three seconds, for
+        // words its transcript may still owe, then goes below them.
+        say(&mut s, &host, 1, "Let me run the tests.", false);
+        later(&host, 0.5);
+        s.timeline
+            .push(ran("t1", "Bash", "bun test\n  src/auth", &host));
+        s.phase = SessionPhase::RunningTool;
+        look(&bridge, &host, &s, 0.1);
+        assert_eq!(texts_from(&transport, 0), ["Let me run the tests."]);
+        look(&bridge, &host, &s, 3.0);
+        assert_eq!(
+            texts_from(&transport, 0),
+            [
+                "Let me run the tests.",
+                "◌ Bash <code>bun test src/auth</code>"
+            ]
+        );
+        let sent = sent_messages(&transport);
+        assert_eq!(thread_in(&sent[1]), thread);
+        assert_eq!(sent[1]["disable_notification"], true, "steps never ring");
+        // It ends and the next starts: the same message says so, edited, no
+        // sooner than three seconds after it went.
+        s.timeline[0].finished = Some(host.now());
+        s.timeline.push(ran("t2", "Read", "src/a.ts", &host));
+        look(&bridge, &host, &s, 1.0);
+        assert!(calls(&transport, "editMessageText").is_empty(), "not yet");
+        look(&bridge, &host, &s, 2.5);
+        let edits = calls(&transport, "editMessageText");
+        assert_eq!(edits.len(), 1);
+        assert_eq!(
+            text(&edits[0]),
+            "✓ Bash <code>bun test src/auth</code>\n◌ Read <code>src/a.ts</code>"
+        );
+        assert_eq!(sent_messages(&transport).len(), 2, "no message more");
+        // More words: what it runs next goes below them, and the turn's end
+        // doesn't wait for it: its last steps go at once, before the end rings.
+        s.timeline[1].finished = Some(host.now());
+        say(&mut s, &host, 2, "Found it.", false);
+        later(&host, 0.2);
+        s.timeline.push(ran("t3", "Edit", "src/a.ts", &host));
+        look(&bridge, &host, &s, 0.1);
+        assert_eq!(texts_from(&transport, 2), ["Found it."]);
+        s.timeline[2].finished = Some(host.now());
+        s.timeline[2].failed = true;
+        say(&mut s, &host, 3, "Fixed the login.", true);
+        finish(&mut s);
+        look(&bridge, &host, &s, 1.0);
+        assert_eq!(
+            texts_from(&transport, 3),
+            ["✗ Edit <code>src/a.ts</code>", "Fixed the login."]
+        );
+        let sent = sent_messages(&transport);
+        assert_eq!(sent[3]["disable_notification"], true);
+        assert_eq!(sent[4]["disable_notification"], false);
+        // The first message said how its steps ended before the words below it.
+        assert_eq!(
+            text(calls(&transport, "editMessageText").last().unwrap()),
+            "✓ Bash <code>bun test src/auth</code>\n✓ Read <code>src/a.ts</code>"
+        );
+        // Nothing more once it ended.
+        let calls_then = transport.calls.lock().unwrap().len();
+        look(&bridge, &host, &s, 10.0);
+        assert_eq!(transport.calls.lock().unwrap().len(), calls_then);
+    }
+
+    #[test]
+    fn steps_stay_below_the_words_written_before_them() {
+        use crate::sessions::models::SessionPhase;
+        // The hook told of the tool before the transcript gave the words
+        // written just before it: the step waits for them.
+        let (bridge, transport, host) = threaded(true);
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        let wrote = host.now();
+        later(&host, 0.3);
+        s.timeline.push(ran("t1", "Bash", "ls", &host));
+        s.phase = SessionPhase::RunningTool;
+        look(&bridge, &host, &s, 0.1);
+        assert!(sent_messages(&transport).is_empty(), "the step waits");
+        say(&mut s, &host, 1, "Listing the folder.", false);
+        s.chat[0].at = wrote;
+        look(&bridge, &host, &s, 1.0);
+        assert_eq!(texts_from(&transport, 0), ["Listing the folder."]);
+        look(&bridge, &host, &s, 2.0);
+        assert_eq!(
+            texts_from(&transport, 0),
+            ["Listing the folder.", "◌ Bash <code>ls</code>"]
+        );
+        assert!(calls(&transport, "deleteMessage").is_empty());
+        // Words later still: the step that went moves below them.
+        let (bridge, transport, host) = threaded(true);
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        let wrote = host.now();
+        later(&host, 0.3);
+        s.timeline.push(ran("t1", "Bash", "ls", &host));
+        s.phase = SessionPhase::RunningTool;
+        look(&bridge, &host, &s, 3.1);
+        assert_eq!(texts_from(&transport, 0), ["◌ Bash <code>ls</code>"]);
+        say(&mut s, &host, 1, "Listing the folder.", false);
+        s.chat[0].at = wrote;
+        look(&bridge, &host, &s, 0.5);
+        assert_eq!(
+            texts_from(&transport, 1),
+            ["Listing the folder.", "◌ Bash <code>ls</code>"]
+        );
+        assert_eq!(
+            calls(&transport, "deleteMessage").len(),
+            1,
+            "the step above goes"
+        );
+    }
+
+    #[test]
+    fn steps_go_only_as_words_do() {
+        use crate::sessions::models::SessionPhase;
+        // Don't send code: "typing…" only.
+        let (bridge, transport, host) = threaded(true);
+        bridge.state.lock().unwrap().settings.hide_code = true;
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        later(&host, 0.5);
+        s.timeline.push(ran("t1", "Bash", "rm -rf build", &host));
+        s.phase = SessionPhase::RunningTool;
+        look(&bridge, &host, &s, 4.0);
+        assert!(sent_messages(&transport).is_empty());
+        assert!(!calls(&transport, "sendChatAction").is_empty());
+        // At the computer: what ran meanwhile never comes once you're away.
+        let (bridge, transport, host) = threaded(true);
+        *host.idle.lock().unwrap() = 0.0;
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        later(&host, 0.5);
+        s.timeline.push(ran("t1", "Bash", "ls", &host));
+        s.phase = SessionPhase::RunningTool;
+        look(&bridge, &host, &s, 1.0);
+        *host.idle.lock().unwrap() = 400.0;
+        look(&bridge, &host, &s, 1.0);
+        assert!(sent_messages(&transport).is_empty(), "no backlog");
+        s.timeline[0].finished = Some(host.now());
+        s.timeline.push(ran("t2", "Read", "a.ts", &host));
+        look(&bridge, &host, &s, 3.5);
+        assert_eq!(texts_from(&transport, 0), ["◌ Read <code>a.ts</code>"]);
+        // Without threads the card tells of it instead.
+        let (bridge, transport, host) = bridge_with(400.0, true);
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        s.timeline.push(ran("t1", "Bash", "ls", &host));
+        s.current_tool = Some(s.timeline[0].clone());
+        s.phase = SessionPhase::RunningTool;
+        look(&bridge, &host, &s, 5.0);
+        assert!(
+            sent_messages(&transport)
+                .iter()
+                .all(|m| !text(m).starts_with('◌'))
+        );
+    }
+
+    #[test]
+    fn steps_not_shown_yet_stay_home_once_code_may_not_go() {
+        use crate::sessions::models::SessionPhase;
+        // Sent always: Don't send code turned on while a step waits its
+        // three seconds. It never goes.
+        let (bridge, transport, host) = threaded(true);
+        bridge.state.lock().unwrap().settings.send_always = true;
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        later(&host, 0.5);
+        s.timeline.push(ran("t1", "Bash", "cat .env", &host));
+        s.phase = SessionPhase::RunningTool;
+        look(&bridge, &host, &s, 1.0);
+        bridge.state.lock().unwrap().settings.hide_code = true;
+        look(&bridge, &host, &s, 3.0);
+        assert!(sent_messages(&transport).is_empty(), "nothing went");
+        // A message that went keeps what it showed: its last edit marks how
+        // those steps ended, and the step not shown yet stays out of it.
+        let (bridge, transport, host) = threaded(true);
+        bridge.state.lock().unwrap().settings.send_always = true;
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        later(&host, 0.5);
+        s.timeline.push(ran("t1", "Bash", "ls", &host));
+        s.phase = SessionPhase::RunningTool;
+        look(&bridge, &host, &s, 3.0);
+        assert_eq!(texts_from(&transport, 0), ["◌ Bash <code>ls</code>"]);
+        s.timeline[0].finished = Some(host.now());
+        s.timeline.push(ran("t2", "Bash", "cat .env", &host));
+        look(&bridge, &host, &s, 1.0);
+        assert!(calls(&transport, "editMessageText").is_empty(), "not yet");
+        bridge.state.lock().unwrap().settings.hide_code = true;
+        look(&bridge, &host, &s, 3.0);
+        let edits: Vec<String> = calls(&transport, "editMessageText")
+            .iter()
+            .map(|m| text(m).to_owned())
+            .collect();
+        assert_eq!(edits, ["✓ Bash <code>ls</code>"]);
+        assert_eq!(sent_messages(&transport).len(), 1);
+    }
+
+    #[test]
+    fn steps_wait_with_the_end_for_the_words_the_transcript_owes() {
+        use crate::sessions::models::SessionPhase;
+        // It writes, runs a quick tool and ends: the Stop hook tells of the
+        // end before the transcript has the words written before the tool.
+        let (bridge, transport, host) = threaded(true);
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        let wrote = host.now();
+        later(&host, 0.2);
+        s.timeline.push(ran("t1", "Bash", "ls", &host));
+        s.phase = SessionPhase::RunningTool;
+        look(&bridge, &host, &s, 0.3);
+        s.timeline[0].finished = Some(host.now());
+        finish(&mut s);
+        s.last_text = Some("Fixed it.".into());
+        look(&bridge, &host, &s, 0.5);
+        assert!(sent_messages(&transport).is_empty(), "the end waits");
+        // It catches up: the words, the step after them, then the end.
+        say(&mut s, &host, 1, "Writing the fix.", false);
+        say(&mut s, &host, 2, "Fixed it.", true);
+        s.chat[0].at = wrote;
+        look(&bridge, &host, &s, 0.5);
+        assert_eq!(
+            texts_from(&transport, 0),
+            ["Writing the fix.", "✓ Bash <code>ls</code>", "Fixed it."]
+        );
+        assert!(calls(&transport, "deleteMessage").is_empty());
+        // It never catches up: the step goes with the end, before it, 2 s on.
+        let (bridge, transport, host) = threaded(true);
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        s.timeline.push(ran("t1", "Bash", "ls", &host));
+        s.timeline[0].finished = Some(host.now());
+        finish(&mut s);
+        s.last_text = Some("Fixed it.".into());
+        look(&bridge, &host, &s, 0.5);
+        look(&bridge, &host, &s, 1.0);
+        assert!(sent_messages(&transport).is_empty());
+        look(&bridge, &host, &s, 1.0);
+        assert_eq!(
+            texts_from(&transport, 0),
+            ["✓ Bash <code>ls</code>", "Fixed it."]
+        );
     }
 
     #[test]

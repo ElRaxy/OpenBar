@@ -19,6 +19,11 @@
         "expect": "Allowed\n\n*✓ Allowed*"
       },
       {
+        "name": "a thread's steps, a line a tool",
+        "html": "✓ Bash <code>sleep 3 &amp;&amp; exit 1</code>\n✗ Edit <code>src/user_name.ts</code>\n◌ mcp__github__pr",
+        "expect": "✓ Bash `sleep 3 && exit 1`\n✗ Edit `src/user_name.ts`\n◌ mcp\\_\\_github\\_\\_pr"
+      },
+      {
         "name": "inline code, one with a backtick",
         "html": "Run <code>a`b</code> and <code>ls</code>",
         "expect": "Run `` a`b `` and `ls`"

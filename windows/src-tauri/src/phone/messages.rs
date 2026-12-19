@@ -1452,6 +1452,37 @@ pub fn chat_ended(end: End, last: Option<&str>, hide_code: bool) -> String {
     }
 }
 
+/// The longest a step's tool name runs, in UTF-16 units.
+pub const STEP_NAME_LIMIT: usize = 40;
+/// The longest what a step works on runs, in UTF-16 units.
+pub const STEP_LIMIT: usize = 120;
+
+/// One step on the way in a session's own thread: marked as the island
+/// marks its tools (◌ running, ✓ done, ✗ failed), the tool, and what it
+/// works on (with Show previews on), all on one line.
+pub fn step(name: &str, summary: Option<&str>, running: bool, failed: bool) -> String {
+    let mark = if running {
+        "◌"
+    } else if failed {
+        "✗"
+    } else {
+        "✓"
+    };
+    let name = escape(&clipped(&one_line(name), STEP_NAME_LIMIT));
+    match summary.map(one_line).filter(|s| !s.is_empty()) {
+        Some(summary) => format!(
+            "{mark} {name} <code>{}</code>",
+            escape(&clipped(&summary, STEP_LIMIT))
+        ),
+        None => format!("{mark} {name}"),
+    }
+}
+
+/// The text on one line: each run of white space, line breaks too, one space.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// The figure's caption: who the session is; outside its own thread, how to
 /// write to it. Within Telegram's limit: a long name stays out, and with a
 /// long project the rest alone.

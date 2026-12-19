@@ -29,6 +29,8 @@ pub mod messages;
 pub mod notifier;
 #[cfg(any(windows, target_os = "linux"))]
 mod secret;
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub mod steps;
 #[cfg(any(windows, target_os = "linux"))]
 mod telegram;
 /// Voice notes from the phone, as sound for the speech model.

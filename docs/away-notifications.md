@@ -200,7 +200,19 @@ with the agent:
 
 - What the agent writes comes as its own messages, rendered from Markdown:
   what it says on the way quietly, the reply its turn ends on with a sound.
-  Nothing about the tools it runs.
+  A reply goes once it's written: another follows it, a tool started after
+  it, or it stayed the same four seconds.
+- What it does on the way comes between its words, a line a tool, marked as
+  the island marks it: `◌` while it runs, `✓` done, `✗` failed, then the
+  tool and what it works on (`✓ Bash npm test`, `◌ Edit src/login.ts`).
+  The lines between two of its replies share one quiet message, ten lines
+  at most, then a new one. It goes three seconds after its first tool
+  started and is then edited as the tools go, at most every three seconds,
+  so the thread reads in the order things happened: words the agent wrote
+  before a tool come above its line even when they reach Openbar after the
+  tool did, and a line that went before such words moves below them. Once
+  the turn ends its lines go with its end, after any words still on their
+  way (two seconds at most), and stay as they last were.
 - While it works, the thread shows "typing…".
 - A request is one line in the agent's voice ("Can I run this?", "Can I
   make this change?", "Here's my plan.", or the question itself) with what
@@ -216,9 +228,11 @@ A command answers in the thread you send it in, and the test message goes to
 the main chat. Settings says whether threads are on; turning Threaded Mode on
 while Openbar runs takes effect within a minute. With **Show previews** off
 or **Don't send code** on, the agent's words don't come, and the end of a
-turn just says "Done.". The switch that keeps a card per session up to date
-also governs the words during a turn and "typing…": turned off, only the
-reply a turn ends on comes.
+turn just says "Done."; with Show previews off a step names its tool alone,
+and with Don't send code on no steps come. The switch that keeps a card per
+session up to date also governs the words and steps during a turn and
+"typing…": turned off, only the reply a turn ends on comes. Steps that ran
+while you were at the computer never come later.
 
 Without threads everything goes to the one chat, and each session's figure
 comes once, before its first message. If you delete or close a session's
@@ -371,6 +385,7 @@ webhook speaks again. A new webhook can't be added.
 | Settings | `UI/Settings/PhoneApprovalsSettings.swift`, `AwayChannelsSettings.swift` | `windows/src/settings/PhoneApprovals.tsx`, `BotChannel.tsx`, `AwayChannels.tsx` |
 | Events, gate, Telegram messages, cards | `Services/PhoneApprovals/PhoneApprovalsSupport.swift` | `windows/src-tauri/src/phone/messages.rs` |
 | Telegram bridge, commands, cards | `Services/PhoneApprovals/TelegramBridge.swift` | `windows/src-tauri/src/phone/bridge.rs` |
+| A thread's steps on the way: their lines and messages | `PhoneSteps` (in `PhoneApprovalsSupport.swift`) | `windows/src-tauri/src/phone/steps.rs` |
 | The channel a bridge runs on (keys, token, link) | `Services/PhoneApprovals/PhoneChannel.swift`, `PhoneTransport.swift` | `windows/src-tauri/src/phone/channel.rs` |
 | Bot API calls, uploads, downloads | `Services/PhoneApprovals/TelegramAPI.swift` | `windows/src-tauri/src/phone/telegram.rs`, `http.rs` |
 | Discord's bot: Telegram's calls as Discord REST and Gateway | `Services/PhoneApprovals/DiscordAPI.swift`, `DiscordDialect.swift` | `windows/src-tauri/src/phone/discord/` |

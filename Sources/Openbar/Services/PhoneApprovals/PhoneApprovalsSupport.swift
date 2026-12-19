@@ -819,6 +819,235 @@ enum PhoneFeed {
     }
 }
 
+/// What a session does on the way, in its own thread on the phone: the
+/// tools it runs between its words, a line each, in a quiet message that is
+/// edited as they go. Words the agent writes close the message, and the
+/// steps after them start one below the words, so the thread reads in the
+/// order things happened. Kept in step with phone/steps.rs; both follow the
+/// "steps" cases of phone_cases.json.
+struct PhoneSteps {
+    /// The most steps one message lists; the next go in a message of their own.
+    static let perMessage = 10
+    /// The message that takes the next steps is edited at most this often,
+    /// and goes no sooner than this after its first step started: a
+    /// session's words come from its transcript, which can lag the hook that
+    /// told of the tool, and words written before the step belong above it.
+    static let every: TimeInterval = 3
+
+    /// A call the steps owe the phone.
+    enum Action: Equatable {
+        /// A new message in the session's thread; `sent` gets its number.
+        case send(serial: Int, text: String)
+        case edit(message: Int64, text: String)
+        case delete(message: Int64)
+    }
+
+    private struct Step {
+        let id: String
+        let started: Date
+        var line: String
+    }
+
+    private struct Message {
+        let serial: Int
+        var steps: [Step]
+        /// It takes the next steps.
+        var open = true
+        /// Its message, once sent; `asked`: its sending is on its way.
+        var message: Int64?
+        var asked = false
+        /// What the phone shows of it, the steps that shows, and when that
+        /// last changed.
+        var shown = ""
+        var shownSteps: [String] = []
+        var editedAt = Date.distantPast
+        /// It stays as it is from here on, after one last edit.
+        var done = false
+        /// Words written before all its steps came after it: it goes.
+        var gone = false
+
+        var text: String { steps.map(\.line).joined(separator: "\n") }
+        var ids: [String] { steps.map(\.id) }
+    }
+
+    /// The turn they're of: a new one leaves the last one's messages as they are.
+    private var turnStarted: Date?
+    /// The tools listed already, or let go (they ran while nothing was sent).
+    private var listed: Set<String> = []
+    /// The messages that may still change, oldest first; the last one takes
+    /// the next steps while it's open.
+    private var messages: [Message] = []
+    private var next = 0
+
+    /// A tool's line.
+    static func line(_ tool: ClaudeToolUse) -> String {
+        PhoneMessages.step(tool.name, summary: tool.summary, running: tool.isRunning, failed: tool.failed)
+    }
+
+    /// The turn under way: one that isn't the last one's leaves its messages as they are.
+    mutating func turn(_ turn: Date?) {
+        guard turnStarted != turn else { return }
+        finish()
+        turnStarted = turn
+    }
+
+    /// Redraws what the messages list, and lists the tools of `timeline` not
+    /// listed yet that started at or after `since` (and by `until`), oldest first.
+    mutating func list(_ timeline: [ClaudeToolUse], since: Date, until: Date? = nil) {
+        for m in messages.indices where !messages[m].done {
+            for s in messages[m].steps.indices {
+                if let tool = timeline.first(where: { $0.id == messages[m].steps[s].id }) {
+                    messages[m].steps[s].line = Self.line(tool)
+                }
+            }
+        }
+        let new = timeline.enumerated()
+            .filter { item in
+                !listed.contains(item.element.id) && item.element.started >= since
+                    && until.map { item.element.started <= $0 } != false
+            }
+            .sorted { ($0.element.started, $0.offset) < ($1.element.started, $1.offset) }
+            .map(\.element)
+        for tool in new {
+            listed.insert(tool.id)
+            add(Step(id: tool.id, started: tool.started, line: Self.line(tool)))
+        }
+        // A tool off the timeline never comes back to it.
+        listed.formIntersection(timeline.map(\.id))
+    }
+
+    private mutating func add(_ step: Step) {
+        if let last = messages.indices.last, messages[last].open, messages[last].steps.count < Self.perMessage {
+            messages[last].steps.append(step)
+            return
+        }
+        if let last = messages.indices.last { messages[last].open = false }
+        next += 1
+        messages.append(Message(serial: next, steps: [step]))
+    }
+
+    /// The agent's words, written at `at`, go next: the open message takes
+    /// no more, and its steps that started after them go below them.
+    mutating func close(at: Date) {
+        guard let last = messages.indices.last, messages[last].open else { return }
+        messages[last].open = false
+        let after = messages[last].steps.filter { $0.started > at }
+        messages[last].steps.removeAll { $0.started > at }
+        if messages[last].steps.isEmpty {
+            messages[last].gone = true
+            messages[last].done = true
+        }
+        for step in after { add(step) }
+    }
+
+    /// The turn ended, or the person is back: the messages stay as they
+    /// are after one last edit, and the next steps start a new one.
+    mutating func finish() {
+        for m in messages.indices {
+            messages[m].open = false
+            messages[m].done = true
+        }
+    }
+
+    /// Nothing goes now: the tools on the timeline never come, nor do the
+    /// steps the phone doesn't show yet. A message that went keeps the steps
+    /// it shows, and says once how they ended.
+    mutating func skip(_ timeline: [ClaudeToolUse]) {
+        list(timeline, since: .distantFuture)
+        messages.removeAll { !$0.asked }
+        for m in messages.indices {
+            let shown = Set(messages[m].shownSteps)
+            messages[m].steps.removeAll { !shown.contains($0.id) }
+            if messages[m].steps.isEmpty { messages[m].gone = true }
+        }
+        finish()
+        listed.formUnion(timeline.map(\.id))
+    }
+
+    /// What the phone is owed now: new messages sent (the open one once its
+    /// first step is `every` old), changed ones edited (the open one at most
+    /// once every `every`, the others at once), emptied ones deleted. Then
+    /// when the next is due, if one waits.
+    mutating func flush(now: Date) -> (actions: [Action], due: Date?) {
+        flush(now: now, openToo: true)
+    }
+
+    /// What goes above words about to go: as `flush`, but the open message,
+    /// which takes the steps after the words, waits to go below them.
+    mutating func flushAbove(now: Date) -> (actions: [Action], due: Date?) {
+        flush(now: now, openToo: false)
+    }
+
+    private mutating func flush(now: Date, openToo: Bool) -> (actions: [Action], due: Date?) {
+        var actions: [Action] = []
+        var due: Date?
+        var kept: [Message] = []
+        for var m in messages {
+            if m.open, !m.done, !openToo {
+                kept.append(m)
+                continue
+            }
+            let text = m.text
+            guard let message = m.message else {
+                if m.gone || m.steps.isEmpty {
+                    // On its way: deleted once it's there.
+                    if m.asked { kept.append(m) }
+                    continue
+                }
+                if !m.asked {
+                    let first = min(m.steps.map(\.started).min() ?? now, now)
+                    let at = first.addingTimeInterval(Self.every)
+                    if m.open && !m.done && at > now {
+                        due = due.map { min($0, at) } ?? at
+                        kept.append(m)
+                        continue
+                    }
+                    m.asked = true
+                    m.shown = text
+                    m.shownSteps = m.ids
+                    m.editedAt = now
+                    actions.append(.send(serial: m.serial, text: text))
+                }
+                kept.append(m)
+                continue
+            }
+            if m.gone {
+                actions.append(.delete(message: message))
+                continue
+            }
+            if text != m.shown {
+                let at = m.editedAt.addingTimeInterval(Self.every)
+                if m.open, !m.done, at > now {
+                    due = min(due ?? at, at)
+                    kept.append(m)
+                    continue
+                }
+                m.shown = text
+                m.shownSteps = m.ids
+                m.editedAt = now
+                actions.append(.edit(message: message, text: text))
+            }
+            if !m.done { kept.append(m) }
+        }
+        messages = kept
+        return (actions, due)
+    }
+
+    /// A message's sending answered: its message, or none when it didn't
+    /// go (its steps stay listed; the next go in a new message).
+    mutating func sent(_ serial: Int, message: Int64?) {
+        guard let index = messages.firstIndex(where: { $0.serial == serial }) else { return }
+        if let message {
+            messages[index].message = message
+        } else {
+            messages.remove(at: index)
+        }
+    }
+
+    /// Nothing more to send or edit.
+    var isIdle: Bool { messages.isEmpty }
+}
+
 /// The pictures and files a session's turn sent already: those its words
 /// named on the way went right after them, and its end sends only the
 /// rest, four pictures and four files (#497) a turn in all. Kept in step
@@ -1058,6 +1287,26 @@ enum PhoneMessages {
     static func words(_ text: String) -> String {
         let (cut, left) = PhoneHTML.clip(text.trimmingCharacters(in: .whitespacesAndNewlines), utf16: wordsLimit)
         return PhoneHTML.markdown(cut) + (left > 0 ? "…" : "")
+    }
+
+    /// The longest a step's tool name runs, in UTF-16 units.
+    static let stepNameLimit = 40
+    /// The longest what a step works on runs, in UTF-16 units.
+    static let stepLimit = 120
+
+    /// One step on the way in a session's own thread: marked as the island
+    /// marks its tools (◌ running, ✓ done, ✗ failed), the tool, and what it
+    /// works on (with Show previews on), all on one line.
+    static func step(_ name: String, summary: String?, running: Bool, failed: Bool) -> String {
+        let mark = running ? "◌" : failed ? "✗" : "✓"
+        let name = PhoneHTML.escape(PhoneCard.clipped(oneLine(name), stepNameLimit))
+        guard let summary = summary.map(oneLine), !summary.isEmpty else { return "\(mark) \(name)" }
+        return "\(mark) \(name) <code>\(PhoneHTML.escape(PhoneCard.clipped(summary, stepLimit)))</code>"
+    }
+
+    /// The text on one line: each run of white space, line breaks too, one space.
+    private static func oneLine(_ text: String) -> String {
+        text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     /// What a request asks, in the agent's voice: no header, no label.
