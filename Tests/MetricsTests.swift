@@ -367,6 +367,7 @@ struct MetricsTests {
                 SwitcherScrollContract.run(suite)
                 CommandBarRevealContract.run(suite)
                 SnippetLibraryRevealContract.run(suite)
+                ClipboardQuickRevealContract.run(suite)
                 SwitcherActivationTests.run(suite)
                 WindowServerCaptureContract.run(suite)
             }),

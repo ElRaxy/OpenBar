@@ -1485,6 +1485,35 @@ def main():
           + "var body: some View { list }\n"
           + declaration("Sources/Openbar/UI/SnippetLibraryView.swift", "    private var list:")
           + "}\n}\n")
+    clipboard_panel = "Sources/Openbar/UI/MenuPanel/ClipboardQuickPanelView.swift"
+    clipboard_lines = (ROOT / clipboard_panel).read_text().splitlines(keepends=True)
+    write("ClipboardQuickReveal.swift", """import SwiftUI
+
+extension ClipboardQuickRevealContract {
+struct Panel: View {
+    @ObservedObject var history: History
+    var layout: Layout
+    var filtered: [ClipboardHistoryEntry] { history.entries }
+    let text = (pinned: "Pinned", recent: "Recent", empty: "Empty", noResults: "No Results")
+    func emptyState(_ message: String) -> some View { Text(message) }
+    func rows(title: String?, entries: [ClipboardHistoryEntry], followsSection: Bool = false) -> some View {
+        ForEach(entries) { entry in Marker(id: entry.id).frame(width: 300, height: 44).id(entry.id) }
+    }
+    func cards(_ entries: [ClipboardHistoryEntry]) -> some View {
+        ForEach(entries) { entry in
+            Marker(id: entry.id).frame(width: QuickEntryView.cardSize.width, height: QuickEntryView.cardSize.height).id(entry.id)
+        }
+    }
+    var body: some View { content }
+"""
+          + "".join(next(line for line in clipboard_lines if line.startswith(f"    private static let {name}"))
+                    for name in ("eagerRowLimit", "listVerticalInset", "listInset", "cardSpacing", "topAnchorID"))
+          + "".join(declaration(clipboard_panel, f"    private var {name}:")
+                    .replace("    private var", "    @ViewBuilder\n    private var", 1)
+                    for name in ("content", "sections"))
+          + declaration(clipboard_panel, "    private var topAnchor:")
+          + declaration(clipboard_panel, "    private func scrollSelectedEntry")
+          + "}\n}\n")
     service = "Sources/Openbar/Services/QuickTools/QuickLauncherService.swift"
     view = "Sources/Openbar/UI/QuickLauncher/QuickLauncherView.swift"
     panel_layout = (ROOT / "Sources/Openbar/UI/MenuPanel/PanelLayout.swift").read_text()
