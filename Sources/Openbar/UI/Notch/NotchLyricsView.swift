@@ -141,7 +141,7 @@ struct NotchLyricsView: View {
                 }
                 .notchScrollEdgeFade(length: 24)
                 .onChange(of: active, initial: true) { _, index in
-                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) {
+                    withAnimation(ScrollReveal.animation(reduceMotion ? nil : .smooth(duration: 0.28))) {
                         if let index { proxy.scrollTo(index, anchor: .center) }
                         else { proxy.scrollTo("start", anchor: .top) }
                     }

@@ -1558,6 +1558,33 @@ typealias NotchButtonStyle = ScreenshotOCRControlTests.NotchButtonStyle
           + declaration("Sources/Openbar/UI/Notch/NotchComponents.swift", "enum NotchQuietText")
           + declaration("Sources/Openbar/UI/Notch/NotchComponents.swift", "enum ScrollReveal")
           + "}\n")
+    write("LyricsFollow.swift", """import CoreGraphics
+import SwiftUI
+
+private extension View {
+    func notchScrollEdgeFade(length: CGFloat) -> some View { self }
+}
+extension LyricsFollowContract {
+struct Panel: View {
+    @ObservedObject var service: Service
+    var body: some View {
+        SyncedLyrics(playback: NotchPlayback(current: service.current), service: service)
+    }
+}
+private struct SyncedLyrics: View {
+    struct Strings { let waiting = "Waiting for lyrics" }
+    let playback: NotchPlayback
+    let service: Service
+    let text = Strings()
+    let reduceMotion = false
+    var body: some View { synced(NotchLyrics()) }
+"""
+          + declaration("Sources/Openbar/UI/Notch/NotchLyricsView.swift", "    private func synced(")
+              .replace('.id("start")', '.id("start").background(Marker(id: "start"))', 1)
+              .replace('.id(index)', r'.id(index).background(Marker(id: "verse-\(index)"))', 1)
+          + "}\n"
+          + declaration("Sources/Openbar/UI/Notch/NotchComponents.swift", "enum ScrollReveal")
+          + "}\n")
     service = "Sources/Openbar/Services/QuickTools/QuickLauncherService.swift"
     view = "Sources/Openbar/UI/QuickLauncher/QuickLauncherView.swift"
     panel_layout = (ROOT / "Sources/Openbar/UI/MenuPanel/PanelLayout.swift").read_text()
