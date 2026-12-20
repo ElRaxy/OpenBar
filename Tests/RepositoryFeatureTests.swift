@@ -1525,16 +1525,30 @@ enum RepositoryFeatureTests {
                "visible text curls its apostrophes (\(typewriterMarks.prefix(6).joined(separator: ", ")))")
 
         // French double punctuation and guillemets use non-breaking spaces.
-        func frenchLines(_ path: String) -> ArraySlice<String> {
+        func frenchLines(_ path: String) -> [String] {
             let lines = repository.lines(at: path)
-            guard !path.hasSuffix("+French.swift") else { return lines[...] }
-            guard let start = lines.firstIndex(where: {
+            guard !path.hasSuffix("+French.swift") else { return lines }
+            var french: [String] = []
+            if let start = lines.firstIndex(where: {
                 $0.trimmingCharacters(in: .whitespaces).hasPrefix("static let fr = ")
-            }) else { return [][...] }
-            let end = lines[(start + 1)...].firstIndex {
-                $0.trimmingCharacters(in: .whitespaces).hasPrefix("static let ")
-            } ?? lines.endIndex
-            return lines[start..<end]
+            }) {
+                let end = lines[(start + 1)...].firstIndex {
+                    $0.trimmingCharacters(in: .whitespaces).hasPrefix("static let ")
+                } ?? lines.endIndex
+                french += lines[start..<end]
+            }
+            // Strings switched on the language keep French in `case .fr:` blocks.
+            var inCase = false
+            for line in lines {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                if trimmed.hasPrefix("case .fr:") || trimmed.hasPrefix("case .fr,") {
+                    inCase = true
+                } else if trimmed.hasPrefix("case .") || trimmed.hasPrefix("default:") || trimmed == "}" {
+                    inCase = false
+                }
+                if inCase { french.append(line) }
+            }
+            return french
         }
         let frenchSources = repository.swiftPaths.filter { path in
             path.hasPrefix("Sources/Openbar/Core/Localizations/") && path.hasSuffix("+French.swift")

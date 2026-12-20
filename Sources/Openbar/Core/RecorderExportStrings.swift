@@ -44,7 +44,7 @@ extension FeatureStrings {
         case .fr:
             return RecorderExportStrings(
                 speed: "Vitesse d’exportation", custom: "Vitesse personnalisée", duration: "Durée exportée",
-                previewNote: "S’applique aux vidéos, GIF et liens partagés. L’aperçu de montage reste à 1× ; l’enregistrement original reste inchangé.")
+                previewNote: "S’applique aux vidéos, GIF et liens partagés. L’aperçu de montage reste à 1×\u{00A0}; l’enregistrement original reste inchangé.")
         case .it:
             return RecorderExportStrings(
                 speed: "Velocità di esportazione", custom: "Velocità personalizzata", duration: "Durata esportata",
