@@ -100,7 +100,7 @@ struct NotchClipboardView: View {
                     // follows it and the tick stays in view.
                     .onChange(of: copiedID) { _, id in
                         guard let id else { return }
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { proxy.scrollTo(id) }
+                        withAnimation(ScrollReveal.animation(reduceMotion ? nil : .easeOut(duration: 0.15))) { proxy.scrollTo(id) }
                     }
                 }
             }
@@ -198,7 +198,7 @@ struct NotchClipboardView: View {
             target = entries[rows].id
             anchor = .top
         }
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { proxy.scrollTo(target, anchor: anchor) }
+        withAnimation(ScrollReveal.animation(reduceMotion ? nil : .easeOut(duration: 0.15))) { proxy.scrollTo(target, anchor: anchor) }
     }
 
     /// A new search starts from its top result instead of a row it hid. Text

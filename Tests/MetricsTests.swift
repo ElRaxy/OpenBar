@@ -380,6 +380,9 @@ struct MetricsTests {
                 MainActor.assumeIsolated { BackgroundLogsRevealContract.run(suite) }
                 MainActor.assumeIsolated { CommandBarChipsRevealContract.run(suite) }
                 MainActor.assumeIsolated { SessionPermissionRevealContract.run(suite) }
+                MainActor.assumeIsolated { IslandClipboardRevealContract.run(suite) }
+                MainActor.assumeIsolated { IslandScratchpadRevealContract.run(suite) }
+                MainActor.assumeIsolated { IslandSettingsRevealContract.run(suite) }
                 SwitcherActivationTests.run(suite)
                 WindowServerCaptureContract.run(suite)
             }),

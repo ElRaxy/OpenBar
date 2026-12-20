@@ -406,7 +406,7 @@ struct NotchSettings: View {
                 // A section chosen from the island itself may sit low in the list.
                 .onAppear { reader.scrollTo(selectedModule) }
                 .onChange(of: selectedModule) { _, module in
-                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { reader.scrollTo(module) }
+                    withAnimation(ScrollReveal.animation(reduceMotion ? nil : .smooth(duration: 0.2))) { reader.scrollTo(module) }
                 }
             }
         }

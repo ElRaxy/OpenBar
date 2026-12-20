@@ -943,6 +943,24 @@ def main():
     scratchpad_service = "Sources/Openbar/Services/QuickTools/ScratchpadService.swift"
     scratchpad_view = "Sources/Openbar/UI/Notch/NotchScratchpadView.swift"
     scratchpad_reading = "Sources/Openbar/UI/Scratchpad/ScratchpadView.swift"
+    scratchpad = declaration(scratchpad_view, "struct NotchScratchpadView:")
+    scratchpad_body = "    var body: some View {\n"
+    scratchpad_tab = "                    ForEach(pad.pads) { entry in tab(entry).id(entry.id) }\n"
+    if scratchpad.count(scratchpad_body) != 1 or scratchpad.count(scratchpad_tab) != 1:
+        raise ValueError(f"Expected the scratchpad body and its tab row in {scratchpad_view}")
+    scratchpad = scratchpad.replace(scratchpad_body, """    var tabStripOnly = false
+
+    @ViewBuilder var body: some View {
+        if tabStripOnly { tabStrip } else { pageBody }
+    }
+
+    private var pageBody: some View {
+""", 1).replace(scratchpad_tab, """                    ForEach(pad.pads) { entry in
+                        tab(entry)
+                            .background { SnippetLibraryRevealContract.Marker(id: entry.id.uuidString) }
+                            .id(entry.id)
+                    }
+""", 1)
     write("NotchCompact.swift", "import AppKit\nimport Carbon.HIToolbox\nimport SwiftUI\nextension NotchCompactTests {\n"
           + declaration("Sources/Openbar/UI/Notch/NotchCameraView.swift", "struct NotchCameraView:")
           + declaration("Sources/Openbar/UI/Notch/NotchCameraView.swift", "struct NotchCameraStopButton:")
@@ -954,7 +972,7 @@ def main():
           + declaration("Sources/Openbar/UI/Notch/NotchComponents.swift", "enum ScrollReveal")
           + declaration("Sources/Openbar/UI/PlainTextEditor.swift", "struct PlainTextEditor:")
               .replace("        private func moveLine(", "        func moveLine(", 1)
-          + declaration(scratchpad_view, "struct NotchScratchpadView:")
+          + scratchpad
           + "".join(declaration(scratchpad_reading, prefix) for prefix in [
               "struct MarkdownPreview:", "final class TaskBoxAttachment:", "final class TaskPreviewTextView:"])
           + "}\n"
@@ -1730,6 +1748,69 @@ struct Page: View {
 }
 """
           + "}\n")
+    island_settings = "Sources/Openbar/UI/Settings/NotchSettings.swift"
+    list_space = next(line for line in (ROOT / clipboard_view).read_text().splitlines(keepends=True)
+                      if line.startswith("    private static let listSpace ="))
+    write("IslandReveal.swift", """import SwiftUI
+
+private typealias Marker = SnippetLibraryRevealContract.Marker
+
+extension IslandClipboardRevealContract {
+struct List: View {
+    @ObservedObject var history: History
+    let size: CGSize
+    let searchOpen = false
+    let cardSize = NotchClipboardCardSize.comfortable.rawValue
+    @Environment(\\.accessibilityReduceMotion) private var reduceMotion
+    var entries: [ClipboardHistoryEntry] { history.entries }
+    var copiedID: UUID? { history.copiedID }
+    var highlightedID: UUID? { history.highlightedID }
+
+    func row(_ entry: ClipboardHistoryEntry, place _: Int) -> some View {
+        Marker(id: entry.id.uuidString).frame(width: 240, height: rowHeight)
+    }
+
+    var body: some View {
+""" + declaration(clipboard_view, "                ScrollViewReader { proxy in", scope="struct NotchClipboardView:") + """    }
+"""
+          + list_space
+          + "".join(declaration(clipboard_view, prefix, scope="struct NotchClipboardView:") for prefix in [
+              "    private func follow(", "    private var comfortable:", "    private var rowHeight:"])
+          + """}
+}
+
+extension IslandSettingsRevealContract {
+struct List: View {
+    @ObservedObject var selection: Selection
+    @State private var order = ""
+    @State private var draggingModule: NotchModule?
+    @Environment(\\.accessibilityReduceMotion) private var reduceMotion
+
+    var selectedModule: NotchModule {
+        get { selection.selectedModule }
+        nonmutating set { selection.selectedModule = newValue }
+    }
+
+    func moduleBinding(_ module: NotchModule) -> Binding<Bool> { .constant(true) }
+
+    var body: some View {
+""" + declaration(island_settings, "            ScrollViewReader { reader in", scope="struct NotchSettings:") + """    }
+"""
+          + declaration(island_settings, "    private var orderedModules:", scope="struct NotchSettings:")
+          + """}
+
+private struct NotchSectionListRow: View {
+    let module: NotchModule
+
+    init(module: NotchModule, included _: Binding<Bool>, available _: Bool, selected _: Bool,
+         order _: Binding<[NotchModule]>, dragging _: Binding<NotchModule?>, select _: () -> Void) {
+        self.module = module
+    }
+
+    var body: some View { Marker(id: module.rawValue).frame(width: 180, height: 32) }
+}
+}
+""")
     service = "Sources/Openbar/Services/QuickTools/QuickLauncherService.swift"
     view = "Sources/Openbar/UI/QuickLauncher/QuickLauncherView.swift"
     panel_layout = (ROOT / "Sources/Openbar/UI/MenuPanel/PanelLayout.swift").read_text()
