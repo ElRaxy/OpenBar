@@ -1427,6 +1427,10 @@ final class ClaudeSessionService: ObservableObject {
 
     private func finishSend(_ failure: SendFailure?, session: ClaudeSession, keep: Bool = false,
                             completion: @escaping (SendFailure?) -> Void) {
+        // Where a reply went and how it ended, never its words: a reply that
+        // never arrives leaves a trace to follow.
+        let route = String(describing: session.host).prefix { $0 != "(" }
+        DiagnosticsLog.info("sessions", "reply via \(route): \(failure.map { "\($0)" } ?? "sent")")
         DispatchQueue.main.async {
             // Words left typed in its prompt (#497) leave the reply field too:
             // sent again, they would go in twice.
