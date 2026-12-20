@@ -186,11 +186,15 @@ enum SettingsRevealTests {
 
         func moveAway(from targets: [String], showing edge: String) {
             settle { scroll?.documentView != nil }
-            if let scroll {
+            // With a display awake, the previous animated reveal is still running and
+            // pulls the list back down, so the top is set again on every pass.
+            func moveToTop() {
+                guard let scroll else { return }
                 let clip = scroll.contentView
                 clip.scroll(to: CGPoint(x: clip.bounds.minX, y: clip.documentRect.minY))
                 scroll.reflectScrolledClipView(clip)
             }
+            moveToTop()
             func movedAway() -> Bool {
                 guard let scroll, fullyVisible(edge) else { return false }
                 return targets.allSatisfy { id in
@@ -198,7 +202,11 @@ enum SettingsRevealTests {
                     return !scroll.contentView.bounds.intersects(row)
                 }
             }
-            settle(until: movedAway)
+            settle {
+                if movedAway() { return true }
+                moveToTop()
+                return false
+            }
             suite.expect(movedAway(), "\(targets) must be outside the viewport with \(edge) visible before revealing")
         }
     }
