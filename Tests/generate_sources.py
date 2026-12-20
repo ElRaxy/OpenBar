@@ -1811,6 +1811,57 @@ private struct NotchSectionListRow: View {
 }
 }
 """)
+    write("ScratchpadAndFeatureHubReveal.swift", """import SwiftUI
+
+private typealias Marker = SnippetLibraryRevealContract.Marker
+
+extension ScratchpadWindowRevealContract {
+struct Tabs: View {
+    @ObservedObject var service: Service
+
+    func tabButton(_ pad: ScratchpadPad) -> some View {
+        Marker(id: pad.id.uuidString).frame(width: 80, height: 24)
+    }
+
+    var body: some View {
+""" + declaration(scratchpad_reading, "            ScrollViewReader { proxy in", scope="struct ScratchpadView:") + """    }
+}
+}
+
+extension FeatureHubRevealContract {
+struct Page: View {
+    @ObservedObject var router: SettingsRouter
+    @State private var revealID = UUID()
+    @State private var tab = Tab.features
+    @State private var expandedGroups = Set(FeatureGroup.allCases)
+    @State private var islandExtensionsExpanded = true
+    @State private var highlightedFeature: AppFeature?
+    private let reduceMotion = false
+    private let features = Features()
+
+    private enum Tab { case features, permissions }
+    private struct Features { let revision = 0 }
+
+    private func refreshNeverUsed() {}
+
+    private var content: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(FeatureGroup.allCases, id: \\.self) { group in
+                    Text(group.rawValue).frame(height: 32).id(group)
+                    // The initial group jump leaves the requested Monitor row below the viewport.
+                    ForEach(AppFeature.features(in: group), id: \\.self) { feature in
+                        Marker(id: feature.rawValue).frame(width: 180, height: 40).id(feature)
+                    }
+                }
+            }
+        }
+    }
+"""
+          + "".join(declaration(feature_hub, prefix, scope="struct FeatureHubSettings:") for prefix in [
+              "    var body:", "    private func revealPendingFeatureTarget(", "    private func reveal(",
+              "    private func clearHighlight("])
+          + "}\n}\n")
     service = "Sources/Openbar/Services/QuickTools/QuickLauncherService.swift"
     view = "Sources/Openbar/UI/QuickLauncher/QuickLauncherView.swift"
     panel_layout = (ROOT / "Sources/Openbar/UI/MenuPanel/PanelLayout.swift").read_text()

@@ -384,6 +384,8 @@ struct MetricsTests {
                 MainActor.assumeIsolated { IslandClipboardRevealContract.run(suite) }
                 MainActor.assumeIsolated { IslandScratchpadRevealContract.run(suite) }
                 MainActor.assumeIsolated { IslandSettingsRevealContract.run(suite) }
+                MainActor.assumeIsolated { ScratchpadWindowRevealContract.run(suite) }
+                MainActor.assumeIsolated { FeatureHubRevealContract.run(suite) }
                 SwitcherActivationTests.run(suite)
                 WindowServerCaptureContract.run(suite)
             }),

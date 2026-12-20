@@ -164,7 +164,7 @@ struct FeatureHubSettings: View {
             proxy.scrollTo(feature, anchor: .center)
             highlightedFeature = feature
         } else {
-            withAnimation(.easeInOut(duration: 0.3)) {
+            withAnimation(ScrollReveal.animation(.easeInOut(duration: 0.3))) {
                 proxy.scrollTo(feature, anchor: .center)
                 highlightedFeature = feature
             }

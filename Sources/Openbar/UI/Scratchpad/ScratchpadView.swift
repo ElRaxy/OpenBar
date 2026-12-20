@@ -98,7 +98,7 @@ struct ScratchpadView: View {
                 }
                 .onChange(of: service.selectedPadID) { _, selected in
                     guard let selected else { return }
-                    withAnimation(.easeOut(duration: 0.15)) {
+                    withAnimation(ScrollReveal.animation(.easeOut(duration: 0.15))) {
                         proxy.scrollTo(selected, anchor: .center)
                     }
                 }
