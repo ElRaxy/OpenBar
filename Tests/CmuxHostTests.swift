@@ -298,8 +298,15 @@ enum CmuxHostTests {
 
         // A socket that turns the island away before anything was typed: AppleScript types it all.
         fake.reply = { _ in "ERROR: Access denied - only processes started inside cmux can connect" }
+        let marker = "cmux test \(UUID().uuidString)"
+        DiagnosticsLog.info("tests", marker)
         suite.expect(ClaudeCmux.play(ClaudeTyping.steps("hi", enterAfter: 0), to: target, script: script) == nil && scripted == 1,
                      "turned away, the reply goes through AppleScript")
+        let logged = DiagnosticsLog.shared.recentFiles(days: 1).last
+            .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+        let afterMarker = logged.components(separatedBy: marker).dropFirst().joined()
+        suite.expect(afterMarker.contains("cmux socket turned the reply away; typing it through AppleScript"),
+                     "the turn to AppleScript is in the diagnostics log")
         // A refusal (the surface is gone) is a failure, never typed again elsewhere.
         fake.reply = { _ in #"{"ok":false,"error":{"code":"not_found"},"id":"openbar"}"# }
         suite.expect(ClaudeCmux.play(ClaudeTyping.steps("hi", enterAfter: 0), to: target, script: script) == .unreachable
