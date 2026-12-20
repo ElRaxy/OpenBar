@@ -303,7 +303,7 @@ extension FeatureStrings {
             playbackFailed: "Impossible de modifier la lecture.",
             allowPlayback: "Autoriser le contrôle de la lecture",
             automationPermission: "Automatisation de la lecture",
-            automationExplanation: "Certains lecteurs demandent une autorisation pour leurs commandes. Autorisez le lecteur choisi dans Dynamic Island ; chaque app reçoit une autorisation distincte.",
+            automationExplanation: "Certains lecteurs demandent une autorisation pour leurs commandes. Autorisez le lecteur choisi dans Dynamic Island\u{00A0}; chaque app reçoit une autorisation distincte.",
             queue: "À suivre",
             queueDescription: "Consultez les prochains morceaux partagés par votre lecteur.",
             enableQueue: "Afficher les prochains morceaux",

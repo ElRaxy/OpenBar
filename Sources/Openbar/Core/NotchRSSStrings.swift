@@ -356,7 +356,7 @@ extension FeatureStrings {
             every60: "Toutes les heures",
             importOPML: "Importer un OPML…",
             exportOPML: "Exporter en OPML…",
-            importedFormat: "Flux ajoutés : %d",
+            importedFormat: "Flux ajoutés\u{00A0}: %d",
             errorUnreachable: "Impossible de joindre le serveur",
             errorStatusFormat: "Le serveur a répondu %d",
             errorNotFeed: "Aucun flux à cette adresse",

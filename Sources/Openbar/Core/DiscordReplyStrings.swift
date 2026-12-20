@@ -166,8 +166,8 @@ extension FeatureStrings {
                 .wrongChat: "Ouvre cette discussion dans Discord, puis réessaie. Ton brouillon est conservé.",
                 .draftInDiscord: "Cette discussion Discord contient déjà du texte non envoyé. Envoie-le ou efface-le d’abord.",
                 .focusLost: "Discord a perdu le focus. Ton brouillon est conservé.",
-                .typingInterrupted: "Discord a perdu le focus pendant la saisie. Vérifie son champ de message ; rien n’a été envoyé.",
-                .inputRefused: "Discord n’a pas accepté le texte. Vérifie son champ de message ; rien n’a été envoyé.",
+                .typingInterrupted: "Discord a perdu le focus pendant la saisie. Vérifie son champ de message\u{00A0}; rien n’a été envoyé.",
+                .inputRefused: "Discord n’a pas accepté le texte. Vérifie son champ de message\u{00A0}; rien n’a été envoyé.",
                 .gone: "Cette notification n’existe plus.",
                 .unavailable: "Impossible d’envoyer la réponse. Ton brouillon est conservé."
             ])
