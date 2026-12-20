@@ -95,7 +95,7 @@ struct NotchClaudeSessionDetailView: View {
                     if session.phase.isWaiting {
                         // An opened command brings its buttons into sight.
                         NotchClaudeSessionPermissionCard(session: session, text: text, open: open,
-                                                         reveal: { withAnimation(.easeOut(duration: 0.2)) { page.scrollTo(Self.permissionCard, anchor: .bottom) } })
+                                                         reveal: { withAnimation(ScrollReveal.animation(.easeOut(duration: 0.2))) { page.scrollTo(Self.permissionCard, anchor: .bottom) } })
                             .id(Self.permissionCard)
                     }
                     // Continue after the limit resets (#511).

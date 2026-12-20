@@ -86,29 +86,34 @@ struct RevealViewport {
         hosting.layoutSubtreeIfNeeded()
     }
 
-    private func inspect(_ id: String) -> (frame: CGRect?, visible: Bool) {
+    private func inspect(_ id: String, atBottom: Bool = false) -> (frame: CGRect?, visible: Bool) {
         guard let scroll, let frame = SnippetLibraryRevealContract.frame(of: id, in: scroll) else { return (nil, false) }
         let clip = scroll.contentView
         let rect = clip.convert(frame, from: scroll)
         if let extent, let expectedExtent, abs(clip.bounds.size[keyPath: extent] - expectedExtent) > 0.5 {
             return (rect, false)
         }
+        if atBottom {
+            let offset = clip.isFlipped ? rect.maxY - clip.bounds.maxY : rect.minY - clip.bounds.minY
+            if abs(offset) > 0.5 { return (rect, false) }
+        }
         return (rect, !rect.isEmpty && clip.bounds.insetBy(dx: -0.5, dy: -0.5).contains(rect))
     }
 
-    func expectVisible(_ id: String) {
-        settle { inspect(id).visible }
-        let seen = inspect(id)
+    func expectVisible(_ id: String, atBottom: Bool = false) {
+        settle { inspect(id, atBottom: atBottom).visible }
+        let seen = inspect(id, atBottom: atBottom)
         suite.expect(seen.visible && !window.isVisible,
-                     "\(id) at \(String(describing: seen.frame)) must fit in the hidden viewport")
+                     "\(id) at \(String(describing: seen.frame)) must fit \(atBottom ? "at the bottom of" : "in") the hidden viewport")
     }
 
-    func moveAway(from target: String, showing edge: String, toBottom: Bool = false) {
+    func moveAway(from target: String, showing edge: String, toBottom: Bool = false, toTrailing: Bool = false) {
         func moveToEdge() {
             guard let scroll else { return }
             let clip = scroll.contentView
+            let x = toTrailing ? clip.documentRect.maxX - clip.bounds.width : 0
             let y = toBottom ? clip.documentRect.maxY - clip.bounds.height : 0
-            clip.scroll(to: CGPoint(x: 0, y: y))
+            clip.scroll(to: CGPoint(x: x, y: y))
             scroll.reflectScrolledClipView(clip)
         }
         func movedAway() -> Bool {
@@ -116,6 +121,8 @@ struct RevealViewport {
             guard let frame = inspect(target).frame else { return true }
             return !scroll.contentView.bounds.intersects(frame)
         }
+        settle { scroll != nil }
+        moveToEdge()
         settle {
             if movedAway() { return true }
             moveToEdge()

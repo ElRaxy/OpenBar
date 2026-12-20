@@ -1673,6 +1673,63 @@ struct Panel: View {
               .replace('Color.clear.frame(height: 1).id("end")', 'Color.clear.frame(height: 1).id("end")\n'
                        '                        .background { if let logs, !logs.isEmpty { Marker(id: "end") } }', 1)
           + "}\n")
+    command_bar = "Sources/Openbar/UI/CommandBar/CommandBarView.swift"
+    session_detail = "Sources/Openbar/UI/Notch/NotchClaudeSessionDetailView.swift"
+    home_chip_id = next(line for line in (ROOT / command_bar).read_text().splitlines(keepends=True)
+                        if line.startswith("    private static let homeChipID ="))
+    session_lines = (ROOT / session_detail).read_text().splitlines(keepends=True)
+    permission_id = next(line for line in session_lines
+                         if line.startswith("    private static let permissionCard ="))
+    reveal = next(line.strip()[len("reveal: "):-1] for line in session_lines
+                  if line.lstrip().startswith("reveal: {") and line.rstrip().endswith("})"))
+    chip = declaration(command_bar, "    private func categoryChip(")
+    chip_style = "        .buttonStyle(.plain)\n"
+    if chip.count(chip_style) != 1:
+        raise ValueError(f"Expected one category chip button style in {command_bar}")
+    write("LastReveal.swift", """import CoreGraphics
+import SwiftUI
+
+private typealias Marker = SnippetLibraryRevealContract.Marker
+
+extension CommandBarChipsRevealContract {
+struct Chips: View {
+    @ObservedObject var service: Service
+    let text = FeatureStrings.commandBar(.enUS)
+    var body: some View { categoryChipsRow }
+"""
+          + home_chip_id.replace("private static", "static", 1)
+          + declaration(command_bar, "    private var categoryChipsRow:")
+          + chip.replace(chip_style, chip_style
+                         + "        .background { Marker(id: source?.rawValue ?? Self.homeChipID) }\n", 1)
+          + """}
+}
+
+extension SessionPermissionRevealContract {
+struct Page: View {
+    @ObservedObject var trigger: Trigger
+"""
+          + permission_id.replace("private static", "static", 1)
+          + """    var body: some View {
+        ScrollViewReader { page in
+            let reveal: () -> Void = """ + reveal + """
+
+            ScrollView {
+                VStack(spacing: 0) {
+                    Marker(id: "start").frame(width: 64, height: 24)
+                    Color.clear.frame(height: 560)
+                    Marker(id: Self.permissionCard).frame(width: 64, height: 80)
+                        .id(Self.permissionCard)
+                }
+                // Leave room to distinguish bottom alignment from the default anchor.
+                .padding(.bottom, 360)
+                .overlay(alignment: .bottomLeading) { Marker(id: "end").frame(width: 64, height: 1) }
+            }
+            .onChange(of: trigger.revealCount) { _, _ in reveal() }
+        }
+    }
+}
+"""
+          + "}\n")
     service = "Sources/Openbar/Services/QuickTools/QuickLauncherService.swift"
     view = "Sources/Openbar/UI/QuickLauncher/QuickLauncherView.swift"
     panel_layout = (ROOT / "Sources/Openbar/UI/MenuPanel/PanelLayout.swift").read_text()

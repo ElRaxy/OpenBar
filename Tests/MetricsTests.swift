@@ -378,6 +378,8 @@ struct MetricsTests {
                 MainActor.assumeIsolated { HomebrewSettingsRevealContract.run(suite) }
                 MainActor.assumeIsolated { PanelHomebrewRevealContract.run(suite) }
                 MainActor.assumeIsolated { BackgroundLogsRevealContract.run(suite) }
+                MainActor.assumeIsolated { CommandBarChipsRevealContract.run(suite) }
+                MainActor.assumeIsolated { SessionPermissionRevealContract.run(suite) }
                 SwitcherActivationTests.run(suite)
                 WindowServerCaptureContract.run(suite)
             }),
