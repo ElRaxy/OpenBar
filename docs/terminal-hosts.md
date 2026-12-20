@@ -32,26 +32,32 @@ first:
    opened from one, keep the variables too. cmux sets
    `TERM_PROGRAM=ghostty`, the engine it is built on, so its variables are
    read before `TERM_PROGRAM`.
-5. `TERM`. kitty (`xterm-kitty`), Ghostty (`xterm-ghostty`) and Alacritty
+5. `TERM_PROGRAM=Orca` with `ORCA_TERMINAL_HANDLE` and `ORCA_USER_DATA_PATH`
+   (Orca, #570). They count only when nothing but Orca holds the session:
+   going up from it, no app in the Dock but Orca, no tmux, zellij or Herdr
+   server, and the session on the device of the topmost process that has
+   one ([below](#orca-570)). A terminal started from an Orca tab sets its own
+   `TERM_PROGRAM`.
+6. `TERM`. kitty (`xterm-kitty`), Ghostty (`xterm-ghostty`) and Alacritty
    (`alacritty`) set it, and kitty and Alacritty leave a `TERM_PROGRAM` they
    inherited alone. Alacritty on the Mac seldom has its own `TERM` (its
    terminfo isn't installed with the app), so `ALACRITTY_WINDOW_ID` counts
    too, once the nearest app above the session is Alacritty: one started
    from an editor's or another terminal's shell inherits that one's
    `TERM_PROGRAM`, bundle identifier and pane variables (#326).
-6. `TERMINAL_EMULATOR=JetBrains-JediTerm`, set by a JetBrains IDE's
+7. `TERMINAL_EMULATOR=JetBrains-JediTerm`, set by a JetBrains IDE's
    terminal (#329), when no terminal named itself in `TERM_PROGRAM`. The IDE
    is the app macOS holds responsible for the process, as for `vscode`
    below, so an editor or terminal started from an IDE's terminal is told
    apart from it.
-7. `TERM_PROGRAM`, set by the terminal itself: `Apple_Terminal`,
+8. `TERM_PROGRAM`, set by the terminal itself: `Apple_Terminal`,
    `iTerm.app`, `ghostty`, `WezTerm`, `WarpTerminal`, `vscode`. For `vscode`
    the editor comes from the app macOS holds responsible for the process,
    since an editor started from another one's terminal inherits that one's
    bundle identifier. For `WarpTerminal` the pane is the one
    `WARP_FOCUS_URL` names, once the nearest app above the session is Warp
    (an editor or IDE started from a Warp tab keeps the tab's variables).
-8. `__CFBundleIdentifier`, which the app that started the shell put there. A
+9. `__CFBundleIdentifier`, which the app that started the shell put there. A
    JetBrains IDE's identifier counts too (any app with a
    `Contents/Resources/product-info.json`).
 
@@ -60,6 +66,7 @@ first:
 | Terminal | tab | yes | AppleScript, tab by device | Automation |
 | iTerm2 | window, tab, split | yes | AppleScript, session by `tty` | Automation |
 | Ghostty 1.4+ | window, tab, split | yes | AppleScript, terminal by `tty` (`input text`, `send key "enter"`) | Automation |
+| Orca | window, worktree, tab and pane | yes | Orca's own API on the socket its `orca-runtime.json` names, with the token there: `terminal.send` (a bracketed paste, then Return), `terminal.focus` ([below](#orca-570)) | nothing |
 | tmux on a remote host over SSH ([remote hosts](remote-hosts.md)) | pane and window in the host's tmux | yes | the host's `tmux` through the island's `ssh` link: `paste-buffer -p`, `send-keys Enter` | the host set up in Settings |
 | tmux, in any of these | pane, window, and the terminal attached to it | yes | `tmux -S <socket>` of the pane's own server: `paste-buffer -p`, `send-keys Enter`, `select-window`, `select-pane`, `switch-client` | nothing |
 | zellij 0.44+, in any of these | tab and pane, and the terminal attached to it | yes | `zellij --session <name> action` with the server's own binary: `paste --pane-id`, `send-keys --pane-id … Enter`, `go-to-tab-by-id`, `focus-pane-id` | nothing |
@@ -184,6 +191,7 @@ found for Open or Reply.
 | JetBrains IDEs without it | project window | no, says so | the project Claude Code's lock file lists, given to the IDE's launcher (`bin\idea64.exe <folder>`), else the IDE's window whose title names the folder |
 | zellij 0.44+ (native; zellij runs on Windows since 0.44) | tab and pane, then the console its client runs in | yes | `zellij.exe --session <name> action`, as on the Mac (`hosts/zellij.rs`) |
 | Herdr 0.9+ (native) | workspace, tab and pane, then the console or Windows Terminal its client runs in | yes | Herdr's socket API over its named pipe, as on Linux (`hosts/herdr.rs`) |
+| Orca | window, worktree, tab and pane | yes | Orca's own API over the named pipe its `orca-runtime.json` names, served by Orca's own process (`hosts/orca.rs`); the session's console is ConPTY's, so agents that read a console's keys (Codex, Goose and the others typed into plainly in Windows Terminal) get plain keys there too ([below](#orca-570)) |
 | WezTerm | tab and pane, then the window | yes | `wezterm.exe` beside the session's `wezterm-gui.exe`, by `WEZTERM_PANE` and `WEZTERM_UNIX_SOCKET`; only those two variables are read from the session's environment block (`process::environment_values`) |
 | Alacritty | window | yes | the session's console through Alacritty's ConPTY, as for Windows Terminal; the window by the console's title ([below](#alacritty-326)) |
 | Warp | window, tab and pane | yes | the session's console through Warp's ConPTY, as for Windows Terminal; Open gives the pane's focus link to `warp.exe` (without one, a Warp from before May 2026, it only raises the window), then raises the window bearing the console's title, marked for a moment ([below](#warp-325)) |
@@ -202,6 +210,7 @@ The sound when a session waits stays quiet when the session's own tab or pane is
 | zellij | every attached client has the pane focused (`list-clients`), then the terminal of the client used last is asked the same; none has it: hidden; only some: can't tell |
 | Herdr | Herdr's one focus (`session.snapshot`) is the pane, then the terminal of the client used last is asked the same; no terminal attached: hidden |
 | cmux | cmux is in front, and the surface is the focused one of cmux's key window (`system.identify` and `window.list`, or AppleScript's `focused terminal of selected tab of front window`); with no socket access and no Automation permission yet: can't tell |
+| Orca | a window of Orca's is in front, Orca's focused window shows the terminal's worktree (`window.list`), and the terminal is the selected pane of the selected tab there (`terminal.list` with its layout) |
 | Classic console (Windows) | its window is the foreground window and not minimised |
 | Windows Terminal | its window is in front, and the selected tab (UI Automation) bears the console's title (`GetConsoleTitleW`) and no other tab does |
 | JetBrains IDEs, with the bridge plugin | the IDE is in front, and the plugin says the session's project window is the active one, its terminal tool window is open and the session's tab is the one selected there |
@@ -608,6 +617,84 @@ start's "Skip" and "Skip for now"):
   island can't know the other tab's link to go back to.
 - Native Wayland on Linux (above). Warp Control (`warpctrl`) isn't used: it
   needs Scripting turned on and can't tell which tab holds a session.
+
+## Orca (#570)
+
+[Orca](https://github.com/stablyai/orca) is a free, open source desktop app
+(Mac, Windows, Linux) that runs several coding agents side by side, each in
+a git worktree of its own, in terminal tabs it splits into panes. Sessions
+started in it show up whatever Orca does, since the hooks belong to the
+agents; Allow and Deny need nothing of Orca. Open and Reply go through Orca.
+
+- **Which terminal.** Every terminal Orca starts gets `TERM_PROGRAM=Orca`,
+  its handle (`ORCA_TERMINAL_HANDLE`, `term_…`) and Orca's data folder
+  (`ORCA_USER_DATA_PATH`, else Orca's default: `~/Library/Application
+  Support/orca`, `%APPDATA%\orca`, `~/.config/orca`). Orca runs its
+  terminals from a daemon of its own (launchd keeps it on the Mac), detached
+  from the app so they outlive a restart, so the app is no ancestor of the
+  session. The variables count only when no other terminal or editor is the
+  nearest app above the session (Mac: nothing in the Dock but Orca, and the
+  session on the device of the shell Orca started; Windows and Linux: no
+  terminal or editor `classify` knows; `Orca.exe` and `orca-ide` are
+  Orca's). A tmux, zellij or Herdr started in an Orca terminal is the inner
+  one and wins, as everywhere; Open then brings Orca forward on the tab its
+  client runs in.
+- **How it is reached.** Orca's own `orca` CLI talks to the app through a
+  socket the app names in `<data folder>/orca-runtime.json`, with the
+  app's pid and a token: a unix socket on the Mac and Linux, a named pipe on
+  Windows. One JSON request per line
+  (`{"id","authToken","method","params"}`), one answer line per request,
+  keep-alive lines (`{"_keepalive":true}`) aside. Openbar speaks it
+  directly, so no `orca` binary has to be found. The token goes only to a
+  socket of this user's (`lstat`), and on Windows only to a pipe served by
+  the process the file names, whose program is `Orca.exe`
+  (`GetNamedPipeServerProcessId`); the file has to be a plain one of this
+  user's.
+- **Reply:** `terminal.send` with the handle writes into the terminal as
+  typed and doesn't move the focus. Orca writes the text as it is, so each
+  image path and the text go as a bracketed paste, then `enter` on its own
+  after the look of #497. Keys go as their bytes; Ctrl-C as `interrupt`.
+- **Open:** `terminal.show` checks Orca still has the terminal, and
+  `terminal.focus` (`navigation: "host"`) switches Orca's window to its
+  worktree, tab and pane. Orca's window then comes forward: the app is
+  activated on the Mac, and on Windows and Linux the window of the process
+  the file names is raised.
+- **#210:** a window of Orca's is in front; `window.list` gives the focused
+  window's worktree (`view.activeWorkspace.workspaceKey`), which has to be
+  the terminal's (`terminal.show`'s `worktreeId`); and in `terminal.list`
+  with `includeVisualLayouts`, the terminal is the selected pane
+  (`activeLeafId`) of the selected tab (`activeTabId`) of a group there.
+  Anything Orca doesn't answer plays the sound.
+- The row says **Orca**, as it says tmux, zellij or Herdr.
+
+### What was checked
+
+Built from Orca's source (`stablyai/orca` at v1.4.313, December 2026):
+the variables (`src/main/daemon/pty-subprocess/spawn-environment.ts`,
+`src/main/ipc/pty/provider/local-configure.ts`), the file and the protocol
+(`src/cli/runtime/connection/transport.ts`,
+`src/main/runtime/rpc/server/runtime-rpc-request-admission.ts`), and the
+methods (`terminal.send`, `terminal.focus`, `terminal.show`,
+`terminal.list`, `window.list`). The reading of its file, answers and
+layouts is covered by tests (`hosts/orca.rs`, `Tests/OrcaHostTests.swift`).
+
+Run against Orca 1.4.313 itself on Linux (X11, its AppImage), through
+`hosts::deliver`, `press`, `focus` and `shown` on a shell in an Orca
+terminal: the session is found as Orca's from its variables (the app's
+process is `orca-ide`, its terminals hang off its own daemon); a reply and a
+two-line reply run, in the selected tab and in a tab behind another one; a
+refused Return leaves the text unsent; Ctrl-C stops what runs; Open switches
+Orca to the terminal's tab and raises its window; #210 says hidden while
+another app or another of Orca's tabs is in front, and shown after Open.
+Not yet run on the Mac or Windows.
+
+### What Orca still lacks
+
+- A terminal on another machine Orca reaches over SSH, or in WSL, has a
+  handle the local Orca knows but runs elsewhere; Open and Reply still go
+  through the local Orca, untested.
+- Orca's chat tabs (agents Orca runs without a terminal) have no handle and
+  aren't reached.
 
 ## Stop and Compact (#309)
 

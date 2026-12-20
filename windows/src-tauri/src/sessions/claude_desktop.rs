@@ -90,9 +90,13 @@ pub fn data_folders_here() -> Vec<PathBuf> {
     data_folders(app_data.as_deref(), local.as_deref())
 }
 
+/// The Store packages the app ships in, as the app itself lists them.
+const PACKAGE_FAMILIES: [&str; 2] = ["Claude_pzs8sxrjxfjjc", "AnthropicPBC.Claude_fnn82j28hfe8t"];
+
 /// The app's data folders: `%APPDATA%\Claude` when signed in,
-/// `%LOCALAPPDATA%\Claude-3p` for third-party inference, and the same two
-/// inside the Store package's private folders.
+/// `%LOCALAPPDATA%\Claude-3p` for third-party inference, the same two
+/// inside each Store package's private folders, and the folder a Store
+/// install moves its signed-in data out to.
 pub fn data_folders(app_data: Option<&Path>, local_app_data: Option<&Path>) -> Vec<PathBuf> {
     let mut folders = Vec::new();
     if let Some(roaming) = app_data {
@@ -101,14 +105,49 @@ pub fn data_folders(app_data: Option<&Path>, local_app_data: Option<&Path>) -> V
     }
     if let Some(local) = local_app_data {
         folders.push(local.join("Claude-3p"));
-        let package = local
-            .join("Packages")
-            .join("Claude_pzs8sxrjxfjjc")
-            .join("LocalCache");
-        folders.push(package.join("Roaming").join("Claude"));
-        folders.push(package.join("Local").join("Claude-3p"));
+        for family in PACKAGE_FAMILIES {
+            let package = local.join("Packages").join(family).join("LocalCache");
+            folders.push(package.join("Roaming").join("Claude"));
+            folders.push(package.join("Local").join("Claude-3p"));
+        }
+        folders.extend(moved_out(local));
     }
     folders
+}
+
+/// The folders a signed-in app keeps its data in, the plan-usage history
+/// among it: `%APPDATA%\Claude`, its copy inside each Store package, and the
+/// folder a Store install moves it out to.
+pub fn signed_in_folders(app_data: Option<&Path>, local_app_data: Option<&Path>) -> Vec<PathBuf> {
+    let mut folders = Vec::new();
+    if let Some(roaming) = app_data {
+        folders.push(roaming.join("Claude"));
+    }
+    if let Some(local) = local_app_data {
+        for family in PACKAGE_FAMILIES {
+            folders.push(
+                local
+                    .join("Packages")
+                    .join(family)
+                    .join("LocalCache")
+                    .join("Roaming")
+                    .join("Claude"),
+            );
+        }
+        folders.extend(moved_out(local));
+    }
+    folders
+}
+
+/// Where a Store install of the app keeps its signed-in data once it has
+/// moved it out of the package: `%LOCALAPPDATA%\Claude-Data\<package family,
+/// lower-cased>`. On Windows 10 21H2 and later the app may start a new
+/// profile there or move its old one out of the package; with third-party
+/// inference, and in a per-user install, it never moves.
+fn moved_out(local: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    PACKAGE_FAMILIES
+        .iter()
+        .map(move |family| local.join("Claude-Data").join(family.to_ascii_lowercase()))
 }
 
 pub fn cowork_folders() -> Vec<PathBuf> {
@@ -123,7 +162,9 @@ pub fn cowork_folders() -> Vec<PathBuf> {
 pub fn is_app_path(path: &str) -> bool {
     let lower = path.to_ascii_lowercase().replace('/', "\\");
     lower.ends_with("\\claude.exe")
-        && (lower.contains("\\windowsapps\\claude_") || lower.contains("\\anthropicclaude\\"))
+        && (lower.contains("\\windowsapps\\claude_")
+            || lower.contains("\\windowsapps\\anthropicpbc.claude_")
+            || lower.contains("\\anthropicclaude\\"))
 }
 
 /// The Claude app's processes.
@@ -614,6 +655,40 @@ fn modified(path: &Path) -> Option<Time> {
         .map(|d| d.as_secs_f64())
 }
 
+/// One `local_<id>.json` per session: when the app keeps a session in two
+/// folders, the copy it wrote to last (its file or its log). Moving its data
+/// out of its Store package, the app copies the folder when it can't move it
+/// and leaves the old copy behind; third-party inference's move from
+/// `%APPDATA%` does the same. Of copies written at the same moment, the one
+/// in the folder listed later, where the app moves to, is kept.
+fn newest_session_files(folders: &[PathBuf]) -> Vec<PathBuf> {
+    let mut newest: HashMap<String, (Option<Time>, PathBuf)> = HashMap::new();
+    let mut order = Vec::new();
+    for file in session_files(folders) {
+        let Some(id) = file.file_stem().map(|s| s.to_string_lossy().into_owned()) else {
+            continue;
+        };
+        let stamp = [modified(&file), modified(&log_of(&file))]
+            .into_iter()
+            .flatten()
+            .fold(None, |a: Option<Time>, b| Some(a.map_or(b, |a| a.max(b))));
+        match newest.get(&id) {
+            Some((kept, _)) if *kept > stamp => {}
+            Some(_) => {
+                newest.insert(id, (stamp, file));
+            }
+            None => {
+                order.push(id.clone());
+                newest.insert(id, (stamp, file));
+            }
+        }
+    }
+    order
+        .into_iter()
+        .filter_map(|id| newest.remove(&id).map(|(_, file)| file))
+        .collect()
+}
+
 struct Entry {
     meta: Meta,
     meta_stamp: Option<Time>,
@@ -648,13 +723,11 @@ impl Cowork {
         }
         let previews = policy.previews;
         let mut seen = HashSet::new();
-        for file in session_files(folders) {
+        for file in newest_session_files(folders) {
             let Some(id) = file.file_stem().map(|s| s.to_string_lossy().into_owned()) else {
                 continue;
             };
-            if !seen.insert(id.clone()) {
-                continue;
-            }
+            seen.insert(id.clone());
             let stamp = modified(&file);
             let entry = self.entries.entry(id.clone()).or_insert_with(|| Entry {
                 meta: Meta {
@@ -668,8 +741,13 @@ impl Cowork {
                 acknowledged: None,
                 previews: false,
             });
-            if !entry.log.is_file() {
-                entry.log = log_of(&file);
+            let log = log_of(&file);
+            if entry.log != log && (log.is_file() || !entry.log.is_file()) {
+                // Another copy of the session took over: its log is read
+                // afresh.
+                entry.log = log;
+                entry.offset = 0;
+                entry.state = LogState::default();
             }
             if entry.meta_stamp != stamp
                 && let Ok(data) = fs::read(&file)
@@ -1044,6 +1122,34 @@ mod tests {
     }
 
     #[test]
+    fn store_installs_and_their_moved_data() {
+        assert!(is_app_path(
+            r"C:\Program Files\WindowsApps\AnthropicPBC.Claude_1.2.3.0_x64__fnn82j28hfe8t\app\claude.exe"
+        ));
+        assert!(!is_app_path(
+            r"C:\Program Files\WindowsApps\Other.Claude_1.2.3.0_x64__abc\app\claude.exe"
+        ));
+        let (r, l) = (Path::new("R"), Path::new("L"));
+        let all = data_folders(Some(r), Some(l));
+        let signed_in = signed_in_folders(Some(r), Some(l));
+        for family in ["claude_pzs8sxrjxfjjc", "anthropicpbc.claude_fnn82j28hfe8t"] {
+            let moved = l.join("Claude-Data").join(family);
+            assert!(all.contains(&moved), "{family}");
+            assert!(signed_in.contains(&moved), "{family}");
+        }
+        for family in ["Claude_pzs8sxrjxfjjc", "AnthropicPBC.Claude_fnn82j28hfe8t"] {
+            let package = l.join("Packages").join(family).join("LocalCache");
+            assert!(all.contains(&package.join("Roaming").join("Claude")));
+            assert!(all.contains(&package.join("Local").join("Claude-3p")));
+            assert!(signed_in.contains(&package.join("Roaming").join("Claude")));
+        }
+        assert_eq!(signed_in.first(), Some(&r.join("Claude")));
+        assert!(signed_in.iter().all(|f| !f.ends_with("Claude-3p")));
+        assert!(signed_in.iter().all(|f| all.contains(f)));
+        assert!(data_folders(None, None).is_empty() && signed_in_folders(None, None).is_empty());
+    }
+
+    #[test]
     fn cowork_turn_from_its_log() {
         let mut state = LogState::default();
         state.apply(
@@ -1278,6 +1384,121 @@ mod tests {
             app_session_id(&cowork_row, &[]).as_deref(),
             Some("local_2e916da8")
         );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn open_and_cowork_reach_data_a_store_install_moved_out() {
+        let root = std::env::temp_dir().join(format!("ob-claude-moved-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (roaming, local) = (root.join("Roaming"), root.join("Local"));
+        let moved = local
+            .join("Claude-Data")
+            .join("anthropicpbc.claude_fnn82j28hfe8t");
+        let records = moved.join("claude-code-sessions").join("acct").join("org");
+        fs::create_dir_all(&records).unwrap();
+        fs::write(
+            records.join("local_6e026cc1.json"),
+            br#"{"sessionId":"local_6e026cc1","cliSessionId":"af54c630-f416"}"#,
+        )
+        .unwrap();
+        let data = data_folders(Some(&roaming), Some(&local));
+        let code = rows_for_lookup("af54c630-f416", Origin::Desktop);
+        assert_eq!(
+            app_session_id(&code, &data).as_deref(),
+            Some("local_6e026cc1")
+        );
+        let sessions = moved
+            .join("local-agent-mode-sessions")
+            .join("acct")
+            .join("org");
+        fs::create_dir_all(&sessions).unwrap();
+        fs::write(sessions.join("local_aaa.json"), b"{}").unwrap();
+        let cowork: Vec<PathBuf> = data
+            .iter()
+            .map(|f| f.join("local-agent-mode-sessions"))
+            .collect();
+        assert_eq!(
+            newest_session_files(&cowork),
+            [sessions.join("local_aaa.json")]
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_session_left_behind_gives_way_to_the_copy_the_app_writes() {
+        use std::time::{Duration, UNIX_EPOCH};
+        let root = std::env::temp_dir().join(format!("ob-cowork-moved-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let live = super::super::service::now();
+        let old = live - 3.0 * 3600.0;
+        let at = |path: &Path, time: Time| {
+            fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(UNIX_EPOCH + Duration::from_secs_f64(time))
+                .unwrap();
+        };
+        // The package's copy is listed before the folder the app copied it
+        // out to; both start as the same old session.
+        let package = root.join("package").join("local-agent-mode-sessions");
+        let moved = root.join("moved").join("local-agent-mode-sessions");
+        let audit = |folder: &Path| {
+            folder
+                .join("acct")
+                .join("org")
+                .join("aaa")
+                .join("audit.jsonl")
+        };
+        for folder in [&package, &moved] {
+            let org = folder.join("acct").join("org");
+            fs::create_dir_all(org.join("aaa")).unwrap();
+            let meta = json!({"sessionId": "local_aaa", "title": "Tidy downloads",
+                "lastActivityAt": old * 1000.0, "isArchived": false});
+            let file = org.join("local_aaa.json");
+            fs::write(&file, serde_json::to_vec(&meta).unwrap()).unwrap();
+            at(&file, old);
+            let mut body = line(prompt(), old);
+            body.push(b'\n');
+            fs::write(audit(folder), &body).unwrap();
+            at(&audit(folder), old);
+        }
+        let folders = vec![package.clone(), moved.clone()];
+        let moved_file = moved.join("acct").join("org").join("local_aaa.json");
+        // Written at the same moment: the folder the app moves to wins.
+        assert_eq!(
+            newest_session_files(&folders),
+            std::slice::from_ref(&moved_file)
+        );
+        let append = |folder: &Path, values: Vec<Value>, from: Time, stamp: Time| {
+            let mut body = fs::read(audit(folder)).unwrap();
+            for (index, value) in values.into_iter().enumerate() {
+                body.extend(line(value, from + index as f64));
+                body.push(b'\n');
+            }
+            fs::write(audit(folder), &body).unwrap();
+            at(&audit(folder), stamp);
+        };
+        let off = ContentPolicy { previews: false };
+        let mut cowork = Cowork::default();
+        // The app goes on in the package's copy (a move put back)…
+        append(&package, vec![prompt()], live, live);
+        let (rows, _) = cowork.scan(&folders, live + 1.0, off, true);
+        assert_eq!(rows.len(), 1);
+        assert_ne!(rows[0].phase, SessionPhase::WaitingPermission);
+        // …then in the moved one, whose log is read from its start.
+        append(
+            &moved,
+            vec![prompt(), tool_call(), ask()],
+            live + 2.0,
+            live + 5.0,
+        );
+        assert_eq!(newest_session_files(&folders), [moved_file]);
+        let (rows, _) = cowork.scan(&folders, live + 6.0, off, true);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "cowork:local_aaa");
+        assert_eq!(rows[0].phase, SessionPhase::WaitingPermission);
         let _ = fs::remove_dir_all(&root);
     }
 }

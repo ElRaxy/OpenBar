@@ -392,11 +392,11 @@ enum SettingsDirectory {
                                         (.notchMusic, ["music"]),
                                         (.notchClipboard, ["clipboard"]),
                                         (.notchAgents, [FeatureStrings.notchAgents(language).title, "Claude", "Codex", "OpenCode",
-                                                        "GitHub Copilot", "AI", "tokens",
+                                                        "GitHub Copilot", "Grok", "AI", "tokens",
                                                         FeatureStrings.notchAgents(language).resetsCard]),
                                         (.notchSessions, [FeatureStrings.notchClaudeSessions(language).title, "Claude Code",
                                                           "permission", "Terminal", "iTerm2", "Ghostty", "tmux", "zellij",
-                                                          "Herdr", "cmux", "Warp", "WezTerm", "kitty"]),
+                                                          "Herdr", "cmux", "Warp", "Orca", "WezTerm", "kitty"]),
                                         (.notchSessionHooks, [FeatureStrings.notchClaudeSessions(language).hooksTitle, "hooks"]),
                                         // Replies typed into an editor's terminal go through its extension.
                                         (.notchSessionBridge, [FeatureStrings.notchClaudeSessions(language).bridgeTitle,

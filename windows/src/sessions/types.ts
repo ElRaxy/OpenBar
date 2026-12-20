@@ -43,6 +43,7 @@ export type HostKind =
   | "kitty"
   | "alacritty"
   | "warp"
+  | "orca"
   | "app"
   | "background"
   | "remote"

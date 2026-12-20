@@ -196,6 +196,11 @@ final class TelegramBridge: ObservableObject {
         var closedAt: Date?
     }
     private var spoken: [String: Spoken] = [:]
+    /// What each session runs on the way, in its thread, by session.
+    private var steps: [String: PhoneSteps] = [:]
+    /// The next look an edit of the steps waits for, and when.
+    private var stepsCheck: DispatchWorkItem?
+    private var stepsCheckAt: Date?
     /// The pictures each session's turn sent already, by session.
     private var pictured: [String: PhoneTurnPictures] = [:]
     private var spokenCheck: DispatchWorkItem?
@@ -489,6 +494,10 @@ final class TelegramBridge: ObservableObject {
         madeAt = [:]
         threadsCheckedAt = nil
         spoken = [:]
+        steps = [:]
+        stepsCheck?.cancel()
+        stepsCheck = nil
+        stepsCheckAt = nil
         pictured = [:]
         typing = []
         typingTimer?.invalidate()
@@ -1460,7 +1469,7 @@ final class TelegramBridge: ObservableObject {
         }
         var entries: [PhoneUsageEntry] = []
         let several = !reading.claudeAccounts.isEmpty
-        for (provider, agent) in [(AgentProvider.claude, "Claude"), (.codex, "Codex")] {
+        for (provider, agent) in [(AgentProvider.claude, "Claude"), (.codex, "Codex"), (.grok, "Grok")] {
             guard let limits = snapshot.limits[provider] else { continue }
             let account = provider == .claude && several ? reading.claudeAccountID.map(name(of:)) : nil
             entries.append(PhoneUsageEntry(agent: agent, account: account, plan: snapshot.plans[provider]?.name,
@@ -1810,10 +1819,7 @@ final class TelegramBridge: ObservableObject {
         var current: Set<String> = []
         for session in sessions {
             guard let ending = NotchSessionWaitingSound.terminal(session) else { continue }
-            // One message a turn: the turn's end time can still move a
-            // moment as the hooks and the transcript catch up.
-            let turn = session.turnStarted.map { String($0.timeIntervalSince1970) } ?? ending.id
-            let id = "\(session.id)\u{1}\(turn)"
+            let id = Self.endKey(session, ending)
             let final = Self.finalWords(session)
             let news = ends.isNew(id, endedAt: ending.at)
             if news, away, mirrors(session), final != nil, final?.entry == nil {
@@ -1879,6 +1885,14 @@ final class TelegramBridge: ObservableObject {
 
     // MARK: A session's thread as a chat
 
+    /// A turn's end, as `ends` and `endsWaiting` keep it: one message a turn,
+    /// as the turn's end time can still move a moment while the hooks and the
+    /// transcript catch up.
+    private static func endKey(_ session: ClaudeSession, _ ending: NotchSessionWaitingSound.Event) -> String {
+        let turn = session.turnStarted.map { String($0.timeIntervalSince1970) } ?? ending.id
+        return "\(session.id)\u{1}\(turn)"
+    }
+
     /// The words a session's turn ended on. The Stop hook tells them before
     /// the transcript is read, so the last text leads; its chat entry is
     /// named when the chat has caught up. None for a Claude Code turn that
@@ -1909,14 +1923,18 @@ final class TelegramBridge: ObservableObject {
                 spoken[session.id] = Spoken(last: session.chat.last(where: { $0.at < ends.since })?.id ?? 0)
             }
             guard away, mirrors(session), var record = spoken[session.id] else {
-                // Not now: what's there already never comes later.
+                // Not now: what's there already never comes later, nor do
+                // the steps it ran meanwhile.
                 var record = spoken[session.id] ?? Spoken(last: newest)
                 record.last = max(record.last, newest)
                 record.watching = nil
                 spoken[session.id] = record
+                steps[session.id, default: PhoneSteps()].skip(session.timeline)
+                flushSteps(session.id)
                 continue
             }
             let going = session.phase.isActive || session.phase.isWaiting
+            var said: [(text: String, entry: Int, at: Date)] = []
             for (index, entry) in session.chat.enumerated() where entry.role == .assistant && entry.id > record.last {
                 let later = index < session.chat.count - 1
                 // A turn's last words are its end's to carry, and so is what
@@ -1929,7 +1947,9 @@ final class TelegramBridge: ObservableObject {
                 // The turn just ended: its end comes with these words. A turn
                 // stopped with Escape or /stop has no end message, so they go now.
                 if !later && !going && NotchSessionWaitingSound.terminal(session) != nil { break }
-                var settled = later
+                // Written: another follows it, or a tool started after it;
+                // else once it stayed the same a while.
+                var settled = later || session.timeline.contains { $0.started > entry.at }
                 if !settled {
                     if record.watching == entry.id, record.watchedText == entry.text {
                         let waited = now.timeIntervalSince(record.watchedSince)
@@ -1947,11 +1967,10 @@ final class TelegramBridge: ObservableObject {
                 record.watching = nil
                 record.sentEntry = entry.id
                 record.sentMessage = nil
-                spoken[session.id] = record
-                speak(entry.text, of: session.id, entry: entry.id, silent: true,
-                      pictures: PictureSource(session, words: entry.text))
+                said.append((entry.text, entry.id, entry.at))
             }
             spoken[session.id] = record
+            tell(session, said)
         }
         // A session that goes and comes back (a remote host reconnecting) keeps
         // its record, so what was sent isn't sent again; the oldest go past 500.
@@ -1962,8 +1981,9 @@ final class TelegramBridge: ObservableObject {
                 if spoken.count <= 500 { break }
             }
         }
-        // A session's pictures go with its place.
+        // A session's pictures and steps go with its place.
         if pictured.count > spoken.count { pictured = pictured.filter { spoken[$0.key] != nil } }
+        if steps.count > spoken.count { steps = steps.filter { spoken[$0.key] != nil } }
         if let check {
             spokenCheck?.cancel()
             let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.sync() } }
@@ -1976,16 +1996,101 @@ final class TelegramBridge: ObservableObject {
     /// something that comes after it (a request, the turn's end).
     private func speakPending(_ session: ClaudeSession, except final: Int?) {
         guard mirrors(session), var record = spoken[session.id] else { return }
+        var said: [(text: String, entry: Int, at: Date)] = []
         for entry in session.chat where entry.role == .assistant && entry.id > record.last {
             record.last = entry.id
             guard entry.id != final, PhoneFeed.goes(entry, since: ends.since, closedAt: record.closedAt) else { continue }
             record.sentEntry = entry.id
             record.sentMessage = nil
-            spoken[session.id] = record
-            speak(entry.text, of: session.id, entry: entry.id, silent: true, pictures: PictureSource(session, words: entry.text))
+            said.append((entry.text, entry.id, entry.at))
         }
         record.watching = nil
         spoken[session.id] = record
+        // The steps around those words go with them, all of them by now.
+        tell(session, said)
+    }
+
+    /// What a session wrote on the way (`said`: each reply, its entry and
+    /// when it was written) and the steps it ran around it, into its thread
+    /// in the order they happened: the steps before each reply, the reply,
+    /// then the steps since. Once its turn ended they stay as they are.
+    private func tell(_ session: ClaudeSession, _ said: [(text: String, entry: Int, at: Date)]) {
+        let id = session.id
+        // Nothing from before listening began, an end that went, or this turn.
+        let since = [ends.since, spoken[id]?.closedAt, session.turnStarted].compactMap { $0 }.max() ?? ends.since
+        steps[id, default: PhoneSteps()].turn(session.turnStarted)
+        for words in said {
+            // The steps before the words, closed so they go now, above
+            // them; those after them wait to go below them.
+            steps[id]?.list(session.timeline, since: since, until: words.at)
+            steps[id]?.close(at: words.at)
+            flushSteps(id, openToo: false)
+            speak(words.text, of: id, entry: words.entry, silent: true, pictures: PictureSource(session, words: words.text))
+        }
+        steps[id]?.list(session.timeline, since: since)
+        // An end that waits for words the transcript owes sends the last
+        // steps itself, once those words are there to go above them.
+        let endWaits = NotchSessionWaitingSound.terminal(session).map { endsWaiting[Self.endKey(session, $0)] != nil } ?? false
+        if !(session.phase.isActive || session.phase.isWaiting), !endWaits { steps[id]?.finish() }
+        flushSteps(id)
+    }
+
+    /// Sends, edits and deletes what a session's steps owe its thread, and
+    /// looks again when an edit waits.
+    private func flushSteps(_ id: String, openToo: Bool = true) {
+        guard let link, var record = steps[id] else { return }
+        let (actions, due) = openToo ? record.flush(now: Date()) : record.flushAbove(now: Date())
+        steps[id] = record
+        for action in actions {
+            switch action {
+            case .send(let serial, let text):
+                enqueue { [self] in
+                    var sentID: Int64?
+                    // Without its thread the one chat stays for what needs the person.
+                    if let thread = await place(id) {
+                        var body = message(chat: link.chat, text: text, buttons: [], thread: thread)
+                        body["disable_notification"] = true
+                        do {
+                            if let result = try await call("sendMessage", body) as? [String: Any] {
+                                sentID = Self.int(result["message_id"])
+                            }
+                        } catch TelegramAPI.Failure.refused(_, let reason) where Self.threadGone(reason) {
+                            lostThread(id)
+                        } catch {}
+                    }
+                    if let sentID { remember(sentID, session: id) }
+                    steps[id]?.sent(serial, message: sentID)
+                    // An edit owed meanwhile goes now, or once due.
+                    flushSteps(id)
+                }
+            case .edit(let messageID, let text):
+                enqueue { [self] in
+                    var body = message(chat: link.chat, text: text, buttons: [])
+                    body["message_id"] = messageID
+                    _ = try? await call("editMessageText", body)
+                }
+            case .delete(let messageID):
+                enqueue { [self] in await delete(messageID) }
+            }
+        }
+        if let due { scheduleStepsCheck(at: due) }
+    }
+
+    /// Looks again by `due`, unless a look comes sooner anyway.
+    private func scheduleStepsCheck(at due: Date) {
+        if stepsCheck != nil, let at = stepsCheckAt, at <= due { return }
+        stepsCheck?.cancel()
+        stepsCheckAt = due
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.stepsCheck = nil
+                self.stepsCheckAt = nil
+                self.sync()
+            }
+        }
+        stepsCheck = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0.2, due.timeIntervalSinceNow + 0.05), execute: work)
     }
 
     /// One of the agent's replies, into its session's thread, and the

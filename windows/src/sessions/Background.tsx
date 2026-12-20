@@ -82,9 +82,11 @@ export function RemoteHostMark({ alias }: { alias: string }) {
   );
 }
 
-/** The multiplexer a session's pane belongs to, local tmux, zellij or Herdr (#235, #328). */
-export function multiplexerOf(session: Session): "tmux" | "zellij" | "Herdr" | null {
+/** The multiplexer a session's pane belongs to, local tmux, zellij or Herdr (#235, #328),
+ * or Orca, whose tabs split into panes too (#570). */
+export function multiplexerOf(session: Session): "tmux" | "zellij" | "Herdr" | "Orca" | null {
   if (session.host === "herdr") return "Herdr";
+  if (session.host === "orca") return "Orca";
   return session.host === "tmux" || session.host === "zellij" ? session.host : null;
 }
 

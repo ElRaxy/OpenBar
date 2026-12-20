@@ -75,6 +75,15 @@ enum ClaudeTerminalFocus {
             case false?: return .hidden
             case nil: return .unknown
             }
+        case .orca(let target):
+            // Orca says which worktree, tab and pane its focused window shows (#570).
+            guard ClaudeOrca.holds(pid: pid) else { return .unknown }
+            guard inFront(ClaudeOrca.bundle) else { return .hidden }
+            switch ClaudeOrca.shown(target, timeout: askTimeout) {
+            case true?: return .shown
+            case false?: return .hidden
+            case nil: return .unknown
+            }
         case .warp(let pane):
             // Warp's focused window is found by a mark in its title (#325).
             switch ClaudeWarp.shown(pane, pid: pid) {

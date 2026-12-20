@@ -349,6 +349,71 @@ enum PhoneApprovalTests {
             }
         }
 
+        suite.run("phone approvals: steps on the way in a session's thread") {
+            let shared = cases["steps"] as? [String: Any] ?? [:]
+            func time(_ value: Any?) -> Date? { (value as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) } }
+            func tool(_ json: [String: Any]) -> ClaudeToolUse {
+                let summary = (json["summary"] as? String).map { String(repeating: $0, count: json["repeat"] as? Int ?? 1) }
+                return ClaudeToolUse(id: json["id"] as? String ?? "t", name: json["name"] as? String ?? "Bash", summary: summary,
+                                     started: time(json["started"]) ?? Date(timeIntervalSince1970: 0),
+                                     finished: time(json["finished"]), failed: json["failed"] as? Bool ?? false)
+            }
+            let lines = shared["lines"] as? [[String: Any]] ?? []
+            suite.expect(!lines.isEmpty, "step line cases present")
+            for item in lines {
+                let got = PhoneSteps.line(tool(item["tool"] as? [String: Any] ?? [:]))
+                suite.expect(got == item["expect"] as? String, "step \(item["name"] ?? "?"): \(got)")
+            }
+            let runs = shared["runs"] as? [[String: Any]] ?? []
+            suite.expect(runs.count >= 5, "step runs present")
+            for run in runs {
+                let name = run["name"] as? String ?? "?"
+                var steps = PhoneSteps()
+                var timeline: [ClaudeToolUse] = []
+                for (index, event) in (run["events"] as? [[String: Any]] ?? []).enumerated() {
+                    let at = "\(name), event \(index)"
+                    let since = time(event["since"]) ?? Date(timeIntervalSince1970: 0)
+                    if let tools = event["tools"] as? [[String: Any]] {
+                        timeline = tools.map(tool)
+                        steps.list(timeline, since: since, until: time(event["until"]))
+                    }
+                    if event.keys.contains("turn") { steps.turn(time(event["turn"])) }
+                    if let words = time(event["words"]) {
+                        steps.list(timeline, since: since, until: words)
+                        steps.close(at: words)
+                    }
+                    if event["finish"] as? Bool == true { steps.finish() }
+                    if event["skip"] as? Bool == true { steps.skip(timeline) }
+                    if let serial = event["sent"] as? Int {
+                        steps.sent(serial, message: (event["message"] as? NSNumber)?.int64Value)
+                    }
+                    let flushed: (actions: [PhoneSteps.Action], due: Date?)?
+                    if let now = time(event["flush"]) {
+                        flushed = steps.flush(now: now)
+                    } else if let now = time(event["above"]) {
+                        flushed = steps.flushAbove(now: now)
+                    } else {
+                        flushed = nil
+                    }
+                    if let flushed {
+                        let (actions, due) = flushed
+                        let expect: [PhoneSteps.Action] = (event["expect"] as? [[String: Any]] ?? []).compactMap { item in
+                            let text = item["text"] as? String ?? ""
+                            switch item["do"] as? String {
+                            case "send": return .send(serial: item["serial"] as? Int ?? 0, text: text)
+                            case "edit": return .edit(message: (item["message"] as? NSNumber)?.int64Value ?? 0, text: text)
+                            case "delete": return .delete(message: (item["message"] as? NSNumber)?.int64Value ?? 0)
+                            default: return nil
+                            }
+                        }
+                        suite.expect(actions == expect, "\(at): \(actions)")
+                        suite.expect(due == time(event["due"]), "\(at): due \(String(describing: due))")
+                    }
+                    if let idle = event["idle"] as? Bool { suite.expect(steps.isIdle == idle, "\(at): idle") }
+                }
+            }
+        }
+
         suite.run("phone approvals: nothing from before the start") {
             // Right after a restart the island may list a session, or read its
             // transcript, only some looks later: its old end and old words are

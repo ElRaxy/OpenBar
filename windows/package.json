@@ -1,7 +1,7 @@
 {
   "name": "openbar-windows",
   "private": true,
-  "version": "1.14.0",
+  "version": "1.15.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -36,6 +36,7 @@
     "test:mascot": "node scripts/check-island-layout.mjs --mascot",
     "test:capture-controls": "node scripts/check-island-layout.mjs --capture-controls",
     "test:gestures": "node scripts/check-island-layout.mjs --gestures",
+    "test:timer-seconds": "node scripts/check-island-layout.mjs --timer-seconds",
     "test:scheduled": "node scripts/check-island-layout.mjs --scheduled",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.node.json",
     "format": "prettier --write .",

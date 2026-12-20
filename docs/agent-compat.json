@@ -240,8 +240,8 @@
         "url": "https://cursor.com/api/download?platform=darwin-universal&releaseTrack=stable",
         "jsonPath": "version"
       },
-      "verified": "3.34.23",
-      "verifiedFrom": "static check of this release's build on 2026-12-16, not run live (3.34.23): hooks file, events, fields and reply unchanged from 3.34.14; still Grok Build.app on the Mac, `cursor` on Linux (`grokbuild` also known) and Programs\\cursor\\Cursor.exe on Windows; before that docs/more-session-agents.md: checked against cursor.com/docs/agent/hooks, no version",
+      "verified": "3.35.11",
+      "verifiedFrom": "static check of this release's build on 2026-12-18, not run live (3.35.11): hooks file, events, fields, reply and the Windows PowerShell wrapper unchanged from 3.35.4 (3.35.4: unchanged from 3.34.23, except that Claude Code's PostToolUseFailure hooks are now run too, as postToolUseFailure, and the Windows PowerShell wrapper now sorts hook commands by kind, the island's `& \"…Openbar.exe\" …` still getting the payload on stdin); still Grok Build.app on the Mac, `cursor` on Linux (`grokbuild` also known) and Programs\\cursor\\Cursor.exe on Windows; before that docs/more-session-agents.md: checked against cursor.com/docs/agent/hooks, no version",
       "changelog": {
         "url": "https://cursor.com/changelog"
       },
@@ -352,8 +352,8 @@
         "url": "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json",
         "jsonPath": "version"
       },
-      "verified": "1.5.31",
-      "verifiedFrom": "static check of this release's build on 2026-12-16, not run live (1.5.31): hooks file, events, fields, tool names and decision unchanged from 1.5.30 (its hooks guide is byte-identical; an omitted decision defaults to allow, Openbar always sends `ask`); before that docs/more-session-agents.md (agy 1.5.9; IDE 2.5.5, app 2.4.3)",
+      "verified": "1.6.0",
+      "verifiedFrom": "static check of this release's build on 2026-12-18, not run live (1.6.0): hooks file, events, fields, tool names, decision and transcript unchanged from 1.5.31, and 1.5.32 in between changed none of them (hooks guide and hooks.proto byte-identical; hook runner, payload and decision code compile the same; new hook-failure reporting and a check on a hook's `allow` don't touch Openbar's `ask`); before that docs/more-session-agents.md (agy 1.5.9; IDE 2.5.5, app 2.4.3)",
       "changelog": {
         "url": "https://antigravity.google/changelog"
       }
@@ -369,8 +369,8 @@
         "type": "homebrew",
         "cask": "antigravity"
       },
-      "verified": "2.41.1",
-      "verifiedFrom": "static check of this release's build on 2026-12-16, not run live (2.41.1): payload fields, tool names, decision values and Antigravity.app (com.google.antigravity) unchanged from 2.40.0; its hooks guide now says an omitted decision defaults to allow, as agy's has since 1.5.30 (Openbar always sends `ask`); 2.39.0 static check on 2026-12-09: hooks unchanged, file tools renamed (read since #482); before that docs/more-session-agents.md (Antigravity 2.4.3)",
+      "verified": "2.41.3",
+      "verifiedFrom": "static check of this release's build on 2026-12-18, not run live (2.41.3): hooks file, events, payload fields, tool names, decision values and Antigravity.app (com.google.antigravity) unchanged from 2.41.1 (its hooks guide is byte-identical, every hook string in language_server is the same, the app's JS changed only its version; Openbar always sends `ask`); 2.39.0 static check on 2026-12-09: hooks unchanged, file tools renamed (read since #482); before that docs/more-session-agents.md (Antigravity 2.4.3)",
       "changelog": {
         "url": "https://antigravity.google/changelog"
       },
@@ -1034,8 +1034,8 @@
         "url": "https://changelog.qoder.com/ide",
         "regex": "<a id=\"([0-9]+\\.[0-9]+\\.[0-9]+)\""
       },
-      "verified": "1.44.1",
-      "verifiedFrom": "static check of this release's build on 2026-12-11, not run live (1.44.1): hook strings, Qoder IDE.app, com.qoder.ide and the install names unchanged from 1.43.0; the Windows program is Programs\\Qoder IDE\\Qoder IDE.exe (found since this check); before that docs/more-session-agents.md (IDE 1.24.2). The Homebrew cask `qoder` it watched before is the Qoder desktop app (com.qoder.app), not the IDE",
+      "verified": "1.45.0",
+      "verifiedFrom": "static check of this release's build on 2026-12-18, not run live (1.45.0): hook strings in the IDE's language server (Linux and Mac), Qoder IDE.app, com.qoder.ide, the Linux names and the Windows program Programs\\Qoder IDE\\Qoder IDE.exe unchanged from 1.44.1; before that docs/more-session-agents.md (IDE 1.24.2). The Homebrew cask `qoder` it watched before is the Qoder desktop app (com.qoder.app), not the IDE",
       "changelog": {
         "url": "https://changelog.qoder.com/ide"
       },
@@ -1101,8 +1101,8 @@
         "url": "https://api.trae.ai/icube/api/v1/native/version/trae/latest",
         "jsonPath": "data.manifest.darwin.versions.0.version"
       },
-      "verified": "3.6.24",
-      "verifiedFrom": "docs/more-session-agents.md",
+      "verified": "3.6.38",
+      "verifiedFrom": "static check of this release's build on 2026-12-18 (Linux x64 deb and macOS arm64 dmg, build 2.3.119966), not run live (the IDE needs a sign-in): ~/.trae/hooks.json and its {version, hooks} shape, the global hooks switch, the events, payload fields (session_id, cwd, workspace_roots, tool_name, tool_input, tool_use_id, prompt, last_assistant_message, notification_type), Trae's tool names, trae-sandbox, com.trae.app, .trae and the install names unchanged from 3.6.24 (build 2.3.106769); 3.6.38 drops the old ai-agent runtime, so every account runs the harness agent 3.6.24 was verified with; before that docs/more-session-agents.md",
       "changelog": {
         "url": "https://docs.trae.ai/ide/changelog"
       }
@@ -1143,8 +1143,8 @@
         "type": "homebrew",
         "cask": "claude"
       },
-      "verified": "19.28495.1",
-      "verifiedFrom": "static check of this release's build on 2026-12-16, not run live (19.28495.1, with Claude Code 2.1.347 inside): Code tab still loads user hooks (settingSources user, project, local); session folders, deep link and bundle id unchanged from 19.9903.1; before that docs/more-session-agents.md (with Claude Code 2.1.326 inside)",
+      "verified": "19.39161.1",
+      "verifiedFrom": "static check of this release's build on 2026-12-18, not run live (19.39161.1, with Claude Code 2.1.352 inside): Code tab still loads user hooks (settingSources user, project, local); entrypoints, session folders, Cowork audit log, deep link and bundle id unchanged from 19.28495.1. Its Windows code (also in 19.28495.1) lets a Store install move its signed-in data to %LOCALAPPDATA%\\Claude-Data\\<package family>, read since this check; before that docs/more-session-agents.md (with Claude Code 2.1.326 inside)",
       "changelog": {
         "url": "https://support.claude.com/en/articles/12138966-release-notes"
       },
