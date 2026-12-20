@@ -694,6 +694,8 @@ enum MixerRoutingSupport {
     /// (issue #170: Logic and rack hosts stopped playing once routed). They
     /// are never tapped, so they keep their own audio path and stay out of
     /// the mixer list.
+    private static let callAppBundles: Set<String> = ["com.apple.mobilephone", "com.apple.facetime"]
+
     private static let proAudioBundlePrefixes = [
         "com.apple.logic",       // Logic Pro
         "com.apple.garageband",
@@ -773,6 +775,12 @@ enum MixerRoutingSupport {
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .lowercased()
         if bundle == "us.zoom.xos" || bundle.hasPrefix("us.zoom.") {
+            return true
+        }
+        // A Phone or FaceTime call plays from macOS's avconferenced, not from
+        // the app: a tap on the app turned nothing down, and the call's echo
+        // cancellation needs its sound left on its own path.
+        if callAppBundles.contains(bundle) {
             return true
         }
         if proAudioBundlePrefixes.contains(where: { bundle.hasPrefix($0) }) {

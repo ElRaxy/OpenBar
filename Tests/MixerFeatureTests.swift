@@ -953,6 +953,9 @@ enum MixerFeatureTests {
                "Zoom is kept out of process-tap audio routing")
         suite.expect(MixerRoutingSupport.bypassesProcessTap(bundleIdentifier: "us.zoom.ZoomAutoUpdater", name: "Zoom"),
                "Zoom helper bundle ids are kept out of process-tap audio routing")
+        suite.expect(MixerRoutingSupport.bypassesProcessTap(bundleIdentifier: "com.apple.mobilephone", name: "Phone")
+                        && MixerRoutingSupport.bypassesProcessTap(bundleIdentifier: "com.apple.FaceTime", name: "FaceTime"),
+                     "Phone and FaceTime calls play from avconferenced, so their rows are never tapped")
         suite.expect(!MixerRoutingSupport.bypassesProcessTap(bundleIdentifier: "com.apple.Safari", name: "Safari"),
                "regular apps remain eligible for process-tap audio routing")
         suite.expect(!MixerRoutingSupport.bypassesProcessTap(bundleIdentifier: nil, name: "Zoomable Notes"),
