@@ -307,6 +307,17 @@ enum CmuxHostTests {
         let afterMarker = logged.components(separatedBy: marker).dropFirst().joined()
         suite.expect(afterMarker.contains("cmux socket turned the reply away; typing it through AppleScript"),
                      "the turn to AppleScript is in the diagnostics log")
+        // Each reply's line names the kind of host and the outcome, never the
+        // surface, socket or device.
+        suite.expect(ClaudeReplyFailure.logLine(host: .cmux(target), failure: nil) == "reply via cmux: sent"
+                     && ClaudeReplyFailure.logLine(host: .terminal(tty: "/dev/ttys003"), failure: .askedFirst)
+                        == "reply via terminal: askedFirst"
+                     && ClaudeReplyFailure.logLine(host: .ide(bundle: "com.microsoft.VSCode", port: 4242), failure: .unreachable)
+                        == "reply via ide: unreachable"
+                     && ClaudeReplyFailure.logLine(host: .alacritty(tty: "/dev/ttys004"),
+                                                failure: .unsure(ClaudeTabDoubt(reason: .several, terminal: "Warp")))
+                        == "reply via alacritty: unsure (several)",
+                     "a reply's log line says its route and outcome, nothing of the host's own")
         // A refusal (the surface is gone) is a failure, never typed again elsewhere.
         fake.reply = { _ in #"{"ok":false,"error":{"code":"not_found"},"id":"openbar"}"# }
         suite.expect(ClaudeCmux.play(ClaudeTyping.steps("hi", enterAfter: 0), to: target, script: script) == .unreachable
